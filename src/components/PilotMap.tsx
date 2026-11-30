@@ -11,6 +11,7 @@ import {
   RotateCcw,
   TableProperties,
 } from "lucide-react";
+import type { CopilotAction } from "@/app/api/v1/assistant/route";
 import type {
   EvaluatedRoute,
   GraphNode,
@@ -133,6 +134,38 @@ export function PilotMap({
       onPickDestinationNode,
     };
   });
+
+  useEffect(() => {
+    const applyAction = (act: CopilotAction) => {
+      if (act.type === "MAP_MODE") {
+        setViewMode(act.mode);
+      } else if (act.type === "TOGGLE_LAYER") {
+        if (act.layer === "barriers") {
+          setShowBarriers((v) => (act.visible !== undefined ? act.visible : !v));
+        } else {
+          setShowUnknown((v) => (act.visible !== undefined ? act.visible : !v));
+        }
+      }
+    };
+    try {
+      const pending = sessionStorage.getItem("path:pending-action");
+      if (pending) {
+        const parsed = JSON.parse(pending) as CopilotAction;
+        if (parsed.type === "MAP_MODE" || parsed.type === "TOGGLE_LAYER") {
+          sessionStorage.removeItem("path:pending-action");
+          setTimeout(() => applyAction(parsed), 0);
+        }
+      }
+    } catch {
+      // Ignore storage errors
+    }
+    const handler = (ev: Event) => {
+      const detail = (ev as CustomEvent<CopilotAction>).detail;
+      if (detail) applyAction(detail);
+    };
+    window.addEventListener("path:copilot-action", handler);
+    return () => window.removeEventListener("path:copilot-action", handler);
+  }, []);
 
   const visibleSegments = useMemo(
     () =>

@@ -19,6 +19,7 @@ import { RaahiFooter } from "@/components/RaahiFooter";
 import { PilotMap } from "@/components/PilotMap";
 import { PathLogo } from "@/components/PathLogo";
 import { SegmentStatusBadge } from "@/components/StatusBadge";
+import type { CopilotAction } from "@/app/api/v1/assistant/route";
 import type {
   EvaluatedRoute,
   GraphNode,
@@ -328,6 +329,27 @@ function NavigateInner() {
       active = false;
     };
   }, [initialOrigin, initialDest, initialProfile]);
+
+  useEffect(() => {
+    const applyAction = (act: CopilotAction) => {
+      if (act.type !== "SET_ROUTE") return;
+      const nextProf = act.profileType ?? profileType;
+      const nextOrig = act.originNodeId ?? originNodeId;
+      const nextDest = act.destinationNodeId ?? destinationNodeId;
+      if (nextOrig === nextDest) return;
+      setProfileType(nextProf);
+      setOriginNodeId(nextOrig);
+      setDestinationNodeId(nextDest);
+      void loadGraphAndRoute(nextProf, nextOrig, nextDest);
+    };
+
+    const handler = (ev: Event) => {
+      const detail = (ev as CustomEvent<CopilotAction>).detail;
+      if (detail) applyAction(detail);
+    };
+    window.addEventListener("path:copilot-action", handler);
+    return () => window.removeEventListener("path:copilot-action", handler);
+  }, [profileType, originNodeId, destinationNodeId, loadGraphAndRoute]);
 
   const selectedSegment = segments.find(
     (s) => s.segmentId === selectedSegmentId

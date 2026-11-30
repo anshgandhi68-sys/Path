@@ -8,6 +8,7 @@ import { RaahiHeader } from "@/components/RaahiHeader";
 import { RaahiFooter } from "@/components/RaahiFooter";
 import { PhotoDropPasteZone } from "@/components/PhotoDropPasteZone";
 import { PathLogo } from "@/components/PathLogo";
+import type { CopilotAction } from "@/app/api/v1/assistant/route";
 import {
   BARRIER_CATEGORIES,
   type BarrierCategory,
@@ -58,6 +59,33 @@ function ReportFormInner() {
       })
       .catch(() => {});
   }, [initialSegId]);
+
+  useEffect(() => {
+    const applyFill = (act: CopilotAction) => {
+      if (act.type !== "FILL_REPORT") return;
+      if (act.category) setCategory(act.category);
+      if (act.description) setDescription(act.description);
+      if (act.isTemporary !== undefined) setIsTemporary(act.isTemporary);
+    };
+    try {
+      const pending = sessionStorage.getItem("path:pending-action");
+      if (pending) {
+        const parsed = JSON.parse(pending) as CopilotAction;
+        if (parsed.type === "FILL_REPORT") {
+          sessionStorage.removeItem("path:pending-action");
+          setTimeout(() => applyFill(parsed), 0);
+        }
+      }
+    } catch {
+      // Ignore storage errors
+    }
+    const handler = (ev: Event) => {
+      const detail = (ev as CustomEvent<CopilotAction>).detail;
+      if (detail) applyFill(detail);
+    };
+    window.addEventListener("path:copilot-action", handler);
+    return () => window.removeEventListener("path:copilot-action", handler);
+  }, []);
 
   function handleSegmentChange(id: string) {
     setSegmentId(id);
