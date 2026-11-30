@@ -1,36 +1,39 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# PATH — The Journey Continuity Engine
 
-## Getting Started
+> **Every journey should be possible.**  
+> *Do not just map the destination. Understand the entire journey.*
 
-First, run the development server:
+**Techfest IIT Bombay 2026–27 · Campus to Cloud Hackathon (Sponsored by AWS)**
 
+PATH is an accessibility intelligence and adaptive pedestrian navigation platform for Indian cities. Instead of optimizing solely for shortest distance or averaging away critical obstacles, PATH models pedestrian corridors as a connected accessibility graph and evaluates **end-to-end journey continuity** for specific mobility profiles.
+
+---
+
+## Three Connected Products (One Shared Graph)
+1. **PATH Navigate (`/navigate`)**: Profile-specific continuity routing (`Manual Wheelchair`, `Powered Wheelchair`, `Limited-Mobility Pedestrian`) on MapLibre GL JS + Carto streets, separating hard feasibility barriers from soft quality costs, disclosing `UNKNOWN` segments, and explaining why shorter stair routes were disqualified.
+2. **PATH Vision (`/report`, `/survey`, `/evidence`)**: Clipboard paste (`Cmd+V` / `Ctrl+V`), drag-and-drop, and camera photo capture with magic-byte upload validation, live street evidence gallery & segment photos, duplicate & corroboration integrity, and an interchangeable Amazon Bedrock multimodal adapter with honest manual fallback.
+3. **PATH City Intelligence (`/city`)**: Server-enforced RBAC administrative console featuring 6-state network visualization, evidence moderation, Tarjan articulation-bridge bottleneck analysis, explainable 7-factor prioritisation, and evidence-gated maintenance resolution.
+
+---
+
+## Quick Start (Local Development & Evaluation)
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+npm install
+npm test        # 17 automated routing, evidence, vision fallback & security tests
+npm run lint    # ESLint verification
+npm run build   # Next.js production build
+npm run dev     # Start local server at http://localhost:3000
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+### Demo Evaluation & Reset
+- The bounded pilot dataset models **IIT Bombay Powai Campus & Approach Corridors** (`DEMONSTRATION DATA — NOT LIVE FIELD VALIDATION`).
+- Click **Reset Demo** in the top banner (or `POST /api/v1/demo/reset`) to restore synthetic demonstration records while preserving genuine field surveys.
+- City Intelligence login (`/login`): Admin passcode `raahi-city-2026` (override via `RAAHI_ADMIN_PASSCODE`).
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+---
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
-
-## Learn More
-
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+## Documentation & Deliverables
+- Architecture & Specs: [`/docs`](./docs) (12 engineering specification documents)
+- AWS CDK IaC (`ap-south-1`): [`/infra`](./infra) & [`amplify.yml`](./amplify.yml)
+- OSM Overpass Importer: [`scripts/import-osm.ts`](./scripts/import-osm.ts)
+- Hackathon Submission Folder: [`/submission`](./submission)

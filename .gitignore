@@ -32,6 +32,12 @@ yarn-error.log*
 
 # env files (can opt-in for committing if needed)
 .env*
+!.env.example
+
+# local pilot runtime store & private evidence uploads
+/.raahi-data/
+/infra/cdk.out/
+/infra/node_modules/
 
 # vercel
 .vercel
