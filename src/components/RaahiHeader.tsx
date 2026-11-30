@@ -8,11 +8,12 @@ import { PathLogo } from "@/components/PathLogo";
 
 const NAV_ITEMS = [
   { href: "/navigate", label: "Navigate" },
+  { href: "/stories", label: "People & Journeys" },
+  { href: "/vision", label: "Vision Studio" },
+  { href: "/evidence", label: "Evidence" },
   { href: "/report", label: "Report" },
-  { href: "/evidence", label: "Evidence Gallery" },
-  { href: "/survey", label: "Survey" },
+  { href: "/features", label: "Features" },
   { href: "/city", label: "City Intelligence" },
-  { href: "/profile", label: "Profile" },
 ];
 
 export function RaahiHeader({ transparent = false }: { transparent?: boolean }) {

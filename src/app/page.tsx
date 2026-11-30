@@ -588,13 +588,93 @@ export default function HomePage() {
         </div>
       </section>
 
-      {/* 6. 04 — EVIDENCE PROTOCOL 5-COLUMN SQUARE GRID */}
+      {/* 6. 04 — PEOPLE & REAL-LIFE JOURNEYS */}
+      <section className="py-20 lg:py-28 border-b border-[#DDDAD1] bg-[#ECEAE3]/50">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-12">
+          <div className="grid lg:grid-cols-12 gap-6 items-end">
+            <div className="lg:col-span-7 space-y-4">
+              <div className="flex items-center gap-3">
+                <span className="label-caps text-[#027E90]">04</span>
+                <span className="w-6 h-px bg-[#E9AE58]" aria-hidden="true" />
+                <span className="label-caps text-[#5A626A]">
+                  PEOPLE & JOURNEYS
+                </span>
+              </div>
+              <h2 className="text-4xl sm:text-5xl font-light tracking-tight">
+                Designed around real mobility needs.
+              </h2>
+            </div>
+            <div className="lg:col-span-5 flex flex-wrap lg:justify-end">
+              <Link
+                href="/stories"
+                className="inline-flex items-center gap-2 rounded-full border border-[#0E1621] px-5 py-2.5 label-caps hover:bg-[#0E1621] hover:text-white transition-colors"
+              >
+                <span>Explore All Journeys</span>
+                <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+              </Link>
+            </div>
+          </div>
+
+          <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-6">
+            {[
+              {
+                name: "Manual Wheelchair",
+                desc: "Step-free ramps, <= 8.3% slope, >= 0.90 m width.",
+                img: "/images/wheelchair-promenade.jpg",
+                href: "/navigate?origin=node-main-gate&dest=node-infinite-east&profile=manual_wheelchair",
+              },
+              {
+                name: "Powered Wheelchair",
+                desc: "Wide turning clearance (>= 1.05 m) & flush kerbs.",
+                img: "/images/powered-mobility.jpg",
+                href: "/navigate?origin=node-main-gate&dest=node-hospital&profile=powered_wheelchair",
+              },
+              {
+                name: "Limited Mobility",
+                desc: "Low-effort level crossings & resting benches.",
+                img: "/images/elderly-crossing.jpg",
+                href: "/navigate?origin=node-convocation-plaza&dest=node-library&profile=limited_mobility",
+              },
+              {
+                name: "Civic Contributors",
+                desc: "Paste or snap street photos to protect routes.",
+                img: "/images/civic-survey.jpg",
+                href: "/report",
+              },
+            ].map((person) => (
+              <Link
+                key={person.name}
+                href={person.href}
+                className="group bg-white border border-[#DDDAD1] overflow-hidden flex flex-col"
+              >
+                <div className="h-56 overflow-hidden bg-[#ECEAE3]">
+                  <img
+                    src={person.img}
+                    alt={person.name}
+                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-700"
+                  />
+                </div>
+                <div className="p-5 space-y-1.5">
+                  <h3 className="text-lg font-light tracking-tight">
+                    {person.name}
+                  </h3>
+                  <p className="text-xs text-[#5A626A] leading-relaxed">
+                    {person.desc}
+                  </p>
+                </div>
+              </Link>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* 7. 05 — EVIDENCE PROTOCOL 5-COLUMN SQUARE GRID */}
       <section className="py-20 lg:py-28 bg-[#F6F5F1]">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-12">
           <div className="grid lg:grid-cols-12 gap-6 items-end">
             <div className="lg:col-span-7 space-y-4">
               <div className="flex items-center gap-3">
-                <span className="label-caps text-[#0D7377]">04</span>
+                <span className="label-caps text-[#0D7377]">05</span>
                 <span className="w-6 h-px bg-[#DDDAD1]" aria-hidden="true" />
                 <span className="label-caps text-[#5A626A]">
                   EVIDENCE PROTOCOL

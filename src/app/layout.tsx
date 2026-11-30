@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import "./globals.css";
+import { PathVoiceCopilot } from "@/components/PathVoiceCopilot";
 
 export const metadata: Metadata = {
   title: "PATH — The Journey Continuity Engine",
@@ -40,6 +41,7 @@ export default function RootLayout({
         <div id="main-content" className="flex-1 flex flex-col">
           {children}
         </div>
+        <PathVoiceCopilot />
       </body>
     </html>
   );

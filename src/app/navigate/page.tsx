@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { Suspense, useCallback, useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import {
   AlertTriangle,
   ArrowRight,
@@ -227,13 +228,28 @@ function RouteComparisonCard({
   );
 }
 
-export default function NavigatePage() {
+function NavigateInner() {
+  const searchParams = useSearchParams();
+  const qpOrigin = searchParams.get("origin");
+  const qpDest = searchParams.get("dest");
+  const qpProfile = searchParams.get("profile") as MobilityProfileType | null;
+
+  const initialOrigin = qpOrigin || "node-main-gate";
+  const initialDest = qpDest || "node-infinite-east";
+  const initialProfile: MobilityProfileType =
+    qpProfile &&
+    ["manual_wheelchair", "powered_wheelchair", "limited_mobility"].includes(
+      qpProfile
+    )
+      ? qpProfile
+      : "manual_wheelchair";
+
   const [nodes, setNodes] = useState<GraphNode[]>([]);
   const [segments, setSegments] = useState<GraphSegment[]>([]);
   const [profileType, setProfileType] =
-    useState<MobilityProfileType>("manual_wheelchair");
-  const [originNodeId, setOriginNodeId] = useState("node-main-gate");
-  const [destinationNodeId, setDestinationNodeId] = useState("node-infinite-east");
+    useState<MobilityProfileType>(initialProfile);
+  const [originNodeId, setOriginNodeId] = useState(initialOrigin);
+  const [destinationNodeId, setDestinationNodeId] = useState(initialDest);
   const [selectedSegmentId, setSelectedSegmentId] = useState<string | null>(null);
   const [routeResult, setRouteResult] = useState<RouteCalculationResponse | null>(
     null
@@ -283,21 +299,24 @@ export default function NavigatePage() {
     let active = true;
     (async () => {
       try {
-        const gRes = await fetch("/api/v1/graph?profile=manual_wheelchair");
+        const gRes = await fetch(`/api/v1/graph?profile=${initialProfile}`);
         const gData = await gRes.json();
         const rRes = await fetch("/api/v1/routes/calculate", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            originNodeId: "node-main-gate",
-            destinationNodeId: "node-infinite-east",
-            profileType: "manual_wheelchair",
+            originNodeId: initialOrigin,
+            destinationNodeId: initialDest,
+            profileType: initialProfile,
           }),
         });
         const rData = await rRes.json();
         if (!active) return;
         setNodes(gData.nodes || []);
         setSegments(gData.segments || []);
+        setProfileType(initialProfile);
+        setOriginNodeId(initialOrigin);
+        setDestinationNodeId(initialDest);
         setRouteResult(rData);
       } catch {
         if (active) setError("Failed to initialize pilot route.");
@@ -308,7 +327,7 @@ export default function NavigatePage() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [initialOrigin, initialDest, initialProfile]);
 
   const selectedSegment = segments.find(
     (s) => s.segmentId === selectedSegmentId
@@ -718,5 +737,19 @@ export default function NavigatePage() {
 
       <RaahiFooter />
     </div>
+  );
+}
+
+export default function NavigatePage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="min-h-screen bg-[#F6F5F1] flex items-center justify-center text-sm text-[#5A626A]">
+          Loading PATH Navigate...
+        </div>
+      }
+    >
+      <NavigateInner />
+    </Suspense>
   );
 }

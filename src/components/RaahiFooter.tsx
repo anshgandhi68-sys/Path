@@ -6,13 +6,14 @@ import { PathLogo } from "@/components/PathLogo";
 
 const FOOTER_LINKS = [
   { label: "Start Navigation", tag: "01", href: "/navigate" },
-  { label: "Report a Barrier (Upload / Paste Photo)", tag: "02", href: "/report" },
-  { label: "Community Street Evidence Gallery", tag: "03", href: "/evidence" },
-  { label: "Field Accessibility Survey", tag: "04", href: "/survey" },
-  { label: "City Intelligence", tag: "05", href: "/city" },
-  { label: "How PATH Works", tag: "06", href: "/how-it-works" },
-  { label: "Privacy & Data Practices", tag: "07", href: "/privacy" },
-  { label: "About PATH", tag: "08", href: "/about" },
+  { label: "People & Real-Life Journeys", tag: "02", href: "/stories" },
+  { label: "PATH Vision Photo Studio", tag: "03", href: "/vision" },
+  { label: "Report a Barrier (Paste / Upload Photo)", tag: "04", href: "/report" },
+  { label: "Community Street Evidence Gallery", tag: "05", href: "/evidence" },
+  { label: "Platform Features & Capabilities", tag: "06", href: "/features" },
+  { label: "Guided Field Survey", tag: "07", href: "/survey" },
+  { label: "City Intelligence", tag: "08", href: "/city" },
+  { label: "Mobility Profile & Privacy", tag: "09", href: "/profile" },
 ];
 
 export function RaahiFooter() {
