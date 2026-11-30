@@ -63,7 +63,7 @@ const DEFAULT_EVIDENCE_TILES = [
 
 export default function HomePage() {
   const [motionPaused, setMotionPaused] = useState(false);
-  const [segmentCount, setSegmentCount] = useState<number>(21);
+  const [segmentCount, setSegmentCount] = useState<number>(36);
   const [latestPublicPhotos, setLatestPublicPhotos] = useState<
     Array<{ url: string; label: string; href: string }>
   >([]);
@@ -166,7 +166,7 @@ export default function HomePage() {
 
               <div className="flex flex-wrap items-center gap-4">
                 <Link
-                  href="/navigate"
+                  href="/navigate?city=bengaluru&origin=blr-majestic&dest=blr-church-east"
                   className="group inline-flex items-center gap-3 rounded-full bg-[#F6F5F1] text-[#0E1621] px-6 py-3.5 text-[12px] font-medium uppercase tracking-[0.12em] hover:bg-[#E9AE58] hover:text-[#0E1621] transition-colors"
                 >
                   <span>Start Navigation</span>
@@ -174,6 +174,12 @@ export default function HomePage() {
                     className="w-4 h-4 transition-transform duration-300 group-hover:translate-x-1"
                     aria-hidden="true"
                   />
+                </Link>
+                <Link
+                  href="/navigate?city=mumbai&origin=node-main-gate&dest=node-infinite-east"
+                  className="inline-flex items-center gap-2 rounded-full border border-white/30 px-5 py-3.5 text-[12px] font-medium uppercase tracking-[0.12em] text-white hover:bg-white/10 transition-colors"
+                >
+                  <span>Mumbai Powai Demo</span>
                 </Link>
                 <Link
                   href="/report"
@@ -224,7 +230,7 @@ export default function HomePage() {
 
           <div className="mt-10 pt-5 border-t border-white/15 flex flex-wrap items-center justify-between gap-4 text-[11px] uppercase tracking-[0.12em] font-medium text-white/70">
             <span>
-              MUMBAI & POWAI CORRIDOR · ADAPTIVE PEDESTRIAN NAVIGATION FOR INDIA
+              BENGALURU & MUMBAI CORRIDORS · ADAPTIVE PEDESTRIAN NAVIGATION FOR INDIA
             </span>
             <button
               type="button"
@@ -275,7 +281,7 @@ export default function HomePage() {
                 className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-700"
               />
               <span className="absolute top-4 left-4 bg-[#F6F5F1]/90 backdrop-blur-xs px-3 py-1.5 label-caps text-[10px] text-[#0E1621]">
-                POWAI NETWORK · MUMBAI
+                BENGALURU & MUMBAI · LIVE NETWORK
               </span>
             </div>
 
@@ -663,6 +669,34 @@ export default function HomePage() {
                   </p>
                 </div>
               </Link>
+            ))}
+          </div>
+          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-5 pt-4">
+            {[
+              {
+                role: "DAILY WHEELCHAIR & MOBILITY RIDERS",
+                who: "Manual, powered & limited-mobility travelers verifying end-to-end continuity before leaving home.",
+              },
+              {
+                role: "CAREGIVERS, SENIORS & COMMUNITIES",
+                who: "Seniors, families with strollers & campus volunteers crowdsourcing live street evidence.",
+              },
+              {
+                role: "MUNICIPALITIES, METRO & JUDGES",
+                who: "City engineers (Bengaluru BBMP / Mumbai BMC) & reviewers inspecting single-link network bottlenecks.",
+              },
+            ].map((aud) => (
+              <div
+                key={aud.role}
+                className="bg-white border border-[#DDDAD1] p-5 space-y-1.5"
+              >
+                <p className="label-caps text-[10px] text-[#027E90]">
+                  WHO USES PATH · {aud.role}
+                </p>
+                <p className="text-xs text-[#5A626A] leading-relaxed">
+                  {aud.who}
+                </p>
+              </div>
             ))}
           </div>
         </div>

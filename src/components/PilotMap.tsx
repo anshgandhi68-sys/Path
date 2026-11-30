@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import * as maplibregl from "maplibre-gl";
 import {
   Crosshair,
+  Globe,
   Layers,
   Map as MapIcon,
   Minus,
@@ -18,6 +19,8 @@ import type {
   GraphSegment,
   SegmentVerificationStatus,
 } from "@/lib/types/raahi";
+import type { CityPlace } from "@/lib/geospatial/city-places";
+import type { CityEndpoint } from "@/lib/routing/city-router";
 import { findNearestNode, graphToFeatureCollection } from "@/lib/geospatial/geo";
 import { PILOT_AREA_BOUNDS } from "@/lib/geospatial/pilot-graph";
 import { SegmentStatusBadge } from "@/components/StatusBadge";
@@ -25,11 +28,14 @@ import { SegmentStatusBadge } from "@/components/StatusBadge";
 interface PilotMapProps {
   nodes: GraphNode[];
   segments: GraphSegment[];
+  cityPlaces?: CityPlace[];
   cityLabel?: string;
   mapCenter?: [number, number];
   mapZoom?: number;
   originNodeId?: string;
   destinationNodeId?: string;
+  customOrigin?: CityEndpoint | null;
+  customDestination?: CityEndpoint | null;
   recommendedRoute?: EvaluatedRoute | null;
   alternativeRoute?: EvaluatedRoute | null;
   disqualifiedRoute?: EvaluatedRoute | null;
@@ -37,13 +43,18 @@ interface PilotMapProps {
   onSelectSegment?: (segmentId: string) => void;
   onPickOriginNode?: (nodeId: string) => void;
   onPickDestinationNode?: (nodeId: string) => void;
+  onPickCustomCoords?: (
+    mode: "origin" | "destination",
+    coords: [number, number],
+    matchedPlace?: CityPlace
+  ) => void;
   heightClass?: string;
 }
 
 function getBaseStyle(): maplibregl.StyleSpecification {
   return {
     version: 8,
-    name: "PATH Architectural Street Basemap",
+    name: "PATH Architectural Street & Satellite Basemap",
     sources: {
       "esri-streets": {
         type: "raster",
@@ -52,6 +63,14 @@ function getBaseStyle(): maplibregl.StyleSpecification {
         ],
         tileSize: 256,
         attribution: "Tiles © Esri & OpenStreetMap contributors",
+      },
+      "esri-satellite": {
+        type: "raster",
+        tiles: [
+          "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+        ],
+        tileSize: 256,
+        attribution: "Imagery © Esri, Maxar, Earthstar Geographics",
       },
     },
     layers: [
@@ -64,10 +83,20 @@ function getBaseStyle(): maplibregl.StyleSpecification {
         id: "street-tiles",
         type: "raster",
         source: "esri-streets",
+        layout: { visibility: "visible" },
         paint: {
-          "raster-opacity": 0.92,
-          "raster-saturation": -0.35,
+          "raster-opacity": 0.94,
+          "raster-saturation": -0.25,
           "raster-contrast": 0.05,
+        },
+      },
+      {
+        id: "satellite-tiles",
+        type: "raster",
+        source: "esri-satellite",
+        layout: { visibility: "none" },
+        paint: {
+          "raster-opacity": 0.96,
         },
       },
     ],
@@ -90,11 +119,14 @@ const LEGEND_ITEMS: Array<{
 export function PilotMap({
   nodes,
   segments,
-  cityLabel = "MUMBAI POWAI · BENGALURU CBD",
+  cityPlaces = [],
+  cityLabel = "BENGALURU & MUMBAI FULL NETWORK",
   mapCenter,
   mapZoom,
   originNodeId,
   destinationNodeId,
+  customOrigin,
+  customDestination,
   recommendedRoute,
   alternativeRoute,
   disqualifiedRoute,
@@ -102,7 +134,8 @@ export function PilotMap({
   onSelectSegment,
   onPickOriginNode,
   onPickDestinationNode,
-  heightClass = "h-[500px] lg:h-[580px]",
+  onPickCustomCoords,
+  heightClass = "h-[520px] lg:h-[600px]",
 }: PilotMapProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
@@ -110,6 +143,7 @@ export function PilotMap({
   const [mapReady, setMapReady] = useState(false);
 
   const [viewMode, setViewMode] = useState<"map" | "table">("map");
+  const [basemap, setBasemap] = useState<"streets" | "satellite">("streets");
   const [showUnknown, setShowUnknown] = useState(true);
   const [showBarriers, setShowBarriers] = useState(true);
   const [pinMode, setPinMode] = useState<"inspect" | "origin" | "destination">(
@@ -119,7 +153,6 @@ export function PilotMap({
     null
   );
 
-  // Keep latest callbacks in refs so persistent map listeners always invoke fresh state
   const latestRef = useRef({
     nodes,
     segments,
@@ -127,6 +160,7 @@ export function PilotMap({
     onSelectSegment,
     onPickOriginNode,
     onPickDestinationNode,
+    onPickCustomCoords,
   });
   useEffect(() => {
     latestRef.current = {
@@ -136,6 +170,7 @@ export function PilotMap({
       onSelectSegment,
       onPickOriginNode,
       onPickDestinationNode,
+      onPickCustomCoords,
     };
   });
 
@@ -171,9 +206,23 @@ export function PilotMap({
     return () => window.removeEventListener("path:copilot-action", handler);
   }, []);
 
+  const combinedSegments = useMemo(() => {
+    const routeSegments = [
+      ...(recommendedRoute?.segments.map((s) => s.segment) || []),
+      ...(alternativeRoute?.segments.map((s) => s.segment) || []),
+      ...(disqualifiedRoute?.segments.map((s) => s.segment) || []),
+    ];
+    const mapById = new Map<string, GraphSegment>();
+    for (const seg of segments) mapById.set(seg.segmentId, seg);
+    for (const rSeg of routeSegments) {
+      if (!mapById.has(rSeg.segmentId)) mapById.set(rSeg.segmentId, rSeg);
+    }
+    return Array.from(mapById.values());
+  }, [segments, recommendedRoute, alternativeRoute, disqualifiedRoute]);
+
   const visibleSegments = useMemo(
     () =>
-      segments.filter((s) => {
+      combinedSegments.filter((s) => {
         if (!showUnknown && s.verificationStatus === "UNKNOWN") return false;
         if (
           !showBarriers &&
@@ -184,7 +233,7 @@ export function PilotMap({
         }
         return true;
       }),
-    [segments, showUnknown, showBarriers]
+    [combinedSegments, showUnknown, showBarriers]
   );
 
   // 1. Initialize persistent MapLibre GL JS instance once per map view mount
@@ -196,7 +245,7 @@ export function PilotMap({
       container: containerRef.current,
       style: tileStyle || getBaseStyle(),
       center: PILOT_AREA_BOUNDS.center,
-      zoom: 15.8,
+      zoom: 12.2,
       attributionControl: false,
     });
     mapRef.current = map;
@@ -214,7 +263,6 @@ export function PilotMap({
       map.addSource("alternative-route", { type: "geojson", data: emptyFc });
       map.addSource("recommended-route", { type: "geojson", data: emptyFc });
 
-      // White halo behind pedestrian corridors for crisp readability over city street tiles
       map.addLayer({
         id: "segments-halo",
         type: "line",
@@ -308,7 +356,7 @@ export function PilotMap({
           "line-color": "#1D4ED8",
           "line-width": 5.5,
           "line-dasharray": [3, 1.5],
-          "line-opacity": 0.88,
+          "line-opacity": 0.9,
         },
       });
 
@@ -345,8 +393,8 @@ export function PilotMap({
           "circle-radius": [
             "case",
             ["==", ["get", "isEssentialDestination"], true],
-            7,
-            4.5,
+            6.5,
+            4,
           ],
           "circle-color": [
             "case",
@@ -354,7 +402,7 @@ export function PilotMap({
             "#FFFFFF",
             "#5A626A",
           ],
-          "circle-stroke-width": 2.5,
+          "circle-stroke-width": 2,
           "circle-stroke-color": "#0E1621",
         },
       });
@@ -387,22 +435,33 @@ export function PilotMap({
 
       const handleMapClick = (e: maplibregl.MapMouseEvent) => {
         if (latestRef.current.pinMode === "inspect") return;
-        const nearest = findNearestNode(
-          [e.lngLat.lng, e.lngLat.lat],
-          latestRef.current.nodes
-        );
-        if (!nearest) return;
-        if (
-          latestRef.current.pinMode === "origin" &&
-          latestRef.current.onPickOriginNode
-        ) {
-          latestRef.current.onPickOriginNode(nearest.node.nodeId);
-          setPinMode("inspect");
-        } else if (
-          latestRef.current.pinMode === "destination" &&
-          latestRef.current.onPickDestinationNode
-        ) {
-          latestRef.current.onPickDestinationNode(nearest.node.nodeId);
+        const clickedCoords: [number, number] = [e.lngLat.lng, e.lngLat.lat];
+        const nearest = findNearestNode(clickedCoords, latestRef.current.nodes);
+
+        // Snap to audited graph node only if within 160m; otherwise pick exact coordinates anywhere in the city!
+        if (nearest && nearest.distanceMeters <= 160) {
+          if (
+            latestRef.current.pinMode === "origin" &&
+            latestRef.current.onPickOriginNode
+          ) {
+            latestRef.current.onPickOriginNode(nearest.node.nodeId);
+            setPinMode("inspect");
+            return;
+          } else if (
+            latestRef.current.pinMode === "destination" &&
+            latestRef.current.onPickDestinationNode
+          ) {
+            latestRef.current.onPickDestinationNode(nearest.node.nodeId);
+            setPinMode("inspect");
+            return;
+          }
+        }
+
+        if (latestRef.current.onPickCustomCoords) {
+          latestRef.current.onPickCustomCoords(
+            latestRef.current.pinMode === "origin" ? "origin" : "destination",
+            clickedCoords
+          );
           setPinMode("inspect");
         }
       };
@@ -441,17 +500,56 @@ export function PilotMap({
     };
   }, [viewMode]);
 
+  // Toggle Street vs Satellite raster visibility
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady) return;
+    if (map.getLayer("street-tiles") && map.getLayer("satellite-tiles")) {
+      map.setLayoutProperty(
+        "street-tiles",
+        "visibility",
+        basemap === "streets" ? "visible" : "none"
+      );
+      map.setLayoutProperty(
+        "satellite-tiles",
+        "visibility",
+        basemap === "satellite" ? "visible" : "none"
+      );
+    }
+  }, [mapReady, basemap]);
+
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady || !mapCenter) return;
     map.flyTo({
       center: mapCenter,
-      zoom: mapZoom ?? 13.8,
+      zoom: mapZoom ?? 12.2,
       duration: 600,
     });
   }, [mapReady, mapCenter, mapZoom]);
 
-  // 2. Sync live graph data, route overlays, and landmark markers without rebuilding map
+  // Frame active route cleanly when coordinates are available
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady) return;
+    const primary = recommendedRoute || alternativeRoute || disqualifiedRoute;
+    const coords = primary?.geometry?.coordinates || [];
+    if (coords.length >= 2) {
+      const bounds = new maplibregl.LngLatBounds(coords[0], coords[0]);
+      for (const pt of coords) {
+        bounds.extend(pt);
+      }
+      if (customOrigin) bounds.extend(customOrigin.coordinates);
+      if (customDestination) bounds.extend(customDestination.coordinates);
+      map.fitBounds(bounds, {
+        padding: { top: 64, bottom: 96, left: 48, right: 48 },
+        maxZoom: 16.5,
+        duration: 700,
+      });
+    }
+  }, [mapReady, recommendedRoute, alternativeRoute, disqualifiedRoute, customOrigin, customDestination]);
+
+  // 2. Sync live graph data, route overlays, and citywide landmark markers
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady) return;
@@ -497,7 +595,6 @@ export function PilotMap({
         : emptyFc
     );
 
-    // Highlight selected segment width
     if (map.getLayer("segments-halo")) {
       map.setPaintProperty("segments-halo", "line-width", [
         "case",
@@ -507,13 +604,59 @@ export function PilotMap({
       ]);
     }
 
-    // Refresh HTML landmark & pin markers
+    // Refresh markers
     markersRef.current.forEach((m) => m.remove());
     markersRef.current = [];
 
+    // Citywide metro/hospital/hub markers across the entire Bengaluru & Mumbai area
+    for (const place of cityPlaces) {
+      if (
+        (customOrigin && place.name === customOrigin.label) ||
+        (customDestination && place.name === customDestination.label)
+      ) {
+        continue;
+      }
+
+      const el = document.createElement("button");
+      el.type = "button";
+      el.title = `${place.name} (${place.zone})`;
+      el.style.fontFamily = "Inter, sans-serif";
+      el.style.fontSize = "10px";
+      el.style.fontWeight = "600";
+      el.style.padding = "2px 6px";
+      el.style.borderRadius = "3px";
+      el.style.whiteSpace = "nowrap";
+      el.style.cursor = "pointer";
+      el.style.backgroundColor = "rgba(246, 245, 241, 0.94)";
+      el.style.color = "#0E1621";
+      el.style.border = "1px solid #027E90";
+      el.style.boxShadow = "0 1px 4px rgba(14,22,33,0.18)";
+      el.textContent = place.name.split("(")[0].split("&")[0].trim();
+
+      el.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        if (pinMode === "origin") {
+          onPickCustomCoords?.("origin", place.coordinates, place);
+          setPinMode("inspect");
+        } else if (pinMode === "destination") {
+          onPickCustomCoords?.("destination", place.coordinates, place);
+          setPinMode("inspect");
+        } else {
+          // Inspect mode clicking any city landmark sets it as destination immediately!
+          onPickCustomCoords?.("destination", place.coordinates, place);
+        }
+      });
+
+      const marker = new maplibregl.Marker({ element: el, anchor: "center" })
+        .setLngLat(place.coordinates)
+        .addTo(map);
+      markersRef.current.push(marker);
+    }
+
+    // Audited graph node pins
     for (const node of nodes) {
-      const isOrigin = node.nodeId === originNodeId;
-      const isDest = node.nodeId === destinationNodeId;
+      const isOrigin = !customOrigin && node.nodeId === originNodeId;
+      const isDest = !customDestination && node.nodeId === destinationNodeId;
       if (!isOrigin && !isDest && !node.isEssentialDestination) continue;
 
       const el = document.createElement("button");
@@ -564,12 +707,46 @@ export function PilotMap({
         .addTo(map);
       markersRef.current.push(marker);
     }
+
+    // Explicit custom Origin / Destination markers (for citywide Google-style search or map pins)
+    for (const item of [
+      customOrigin ? { ep: customOrigin, kind: "START", bg: "#0D7377" } : null,
+      customDestination ? { ep: customDestination, kind: "DEST", bg: "#0E1621" } : null,
+    ]) {
+      if (!item) continue;
+      const el = document.createElement("div");
+      el.style.fontFamily = "Inter, sans-serif";
+      el.style.fontSize = "11px";
+      el.style.fontWeight = "700";
+      el.style.letterSpacing = "0.06em";
+      el.style.textTransform = "uppercase";
+      el.style.padding = "4px 9px";
+      el.style.borderRadius = "4px";
+      el.style.backgroundColor = item.bg;
+      el.style.color = "#FFFFFF";
+      el.style.border = "2px solid #FFFFFF";
+      el.style.boxShadow = "0 4px 12px rgba(14,22,33,0.32)";
+      el.style.whiteSpace = "nowrap";
+      el.textContent = `${item.kind} · ${item.ep.label.split("(")[0].split(",")[0].trim()}`;
+
+      const marker = new maplibregl.Marker({
+        element: el,
+        anchor: "bottom",
+        offset: [0, -6],
+      })
+        .setLngLat(item.ep.coordinates)
+        .addTo(map);
+      markersRef.current.push(marker);
+    }
   }, [
     mapReady,
     nodes,
+    cityPlaces,
     visibleSegments,
     originNodeId,
     destinationNodeId,
+    customOrigin,
+    customDestination,
     recommendedRoute,
     alternativeRoute,
     disqualifiedRoute,
@@ -577,6 +754,7 @@ export function PilotMap({
     pinMode,
     onPickOriginNode,
     onPickDestinationNode,
+    onPickCustomCoords,
   ]);
 
   return (
@@ -584,15 +762,15 @@ export function PilotMap({
       <div className="px-4 py-3 border-b border-[#DDDAD1] bg-[#F6F5F1] flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-3">
           <span className="label-caps text-[#0E1621]">
-            PATH PEDESTRIAN NETWORK · {cityLabel}
+            PATH FULL CITY MAP · {cityLabel}
           </span>
           <span className="text-xs text-[#5A626A]">
-            {visibleSegments.length} corridors · {nodes.length} junctions
+            {visibleSegments.length} corridors · {cityPlaces.length + nodes.length} hubs
           </span>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {onPickOriginNode && (
+          {(onPickOriginNode || onPickCustomCoords) && (
             <button
               type="button"
               onClick={() =>
@@ -608,7 +786,7 @@ export function PilotMap({
               <span>{pinMode === "origin" ? "Click Map for Start" : "Pin Start"}</span>
             </button>
           )}
-          {onPickDestinationNode && (
+          {(onPickDestinationNode || onPickCustomCoords) && (
             <button
               type="button"
               onClick={() =>
@@ -628,6 +806,21 @@ export function PilotMap({
               </span>
             </button>
           )}
+
+          <button
+            type="button"
+            onClick={() =>
+              setBasemap((b) => (b === "streets" ? "satellite" : "streets"))
+            }
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs border transition-colors ${
+              basemap === "satellite"
+                ? "bg-[#0E1621] text-white border-[#0E1621]"
+                : "bg-white text-[#0E1621] border-[#DDDAD1] hover:border-[#0E1621]"
+            }`}
+          >
+            <Globe className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>{basemap === "satellite" ? "Satellite On" : "Satellite"}</span>
+          </button>
 
           <label className="inline-flex items-center gap-1.5 text-xs text-[#0E1621] px-2.5 py-1 border border-[#DDDAD1] bg-white cursor-pointer">
             <input
@@ -686,7 +879,7 @@ export function PilotMap({
           <div
             ref={containerRef}
             className="w-full h-full"
-            aria-label="Interactive pedestrian accessibility map"
+            aria-label="Interactive full Bengaluru and Mumbai pedestrian accessibility map"
           />
 
           <div className="absolute top-3 right-3 z-10 flex flex-col bg-white border border-[#DDDAD1] shadow-sm">
@@ -711,8 +904,8 @@ export function PilotMap({
               aria-label="Reset map center"
               onClick={() =>
                 mapRef.current?.flyTo({
-                  center: PILOT_AREA_BOUNDS.center,
-                  zoom: 15.8,
+                  center: mapCenter ?? PILOT_AREA_BOUNDS.center,
+                  zoom: mapZoom ?? 12.2,
                 })
               }
               className="p-2 hover:bg-[#ECEAE3]"
@@ -764,7 +957,7 @@ export function PilotMap({
               ))}
             </div>
             <p className="text-[10px] text-[#5A626A]">
-              Tiles © Esri & OpenStreetMap contributors · Click any corridor to inspect or report.
+              Tiles © Esri & OpenStreetMap contributors · Click any hub pill or corridor to route or inspect.
             </p>
           </div>
         </div>

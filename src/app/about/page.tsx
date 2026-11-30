@@ -34,10 +34,10 @@ export default function AboutPage() {
 
         <div className="bg-white border border-[#DDDAD1] p-8 flex flex-wrap items-center justify-between gap-4">
           <div>
-            <h2 className="text-2xl font-light">Try the Powai & IITB Network</h2>
+            <h2 className="text-2xl font-light">Try the Bengaluru & Mumbai Networks</h2>
             <p className="text-sm text-[#5A626A] mt-1">
-              Explore Main Gate to Lecture Hall Complex routing and live street
-              photo evidence.
+              Explore citywide street routing across Bengaluru & Mumbai, Powai
+              campus corridors, and live street photo evidence.
             </p>
           </div>
           <Link

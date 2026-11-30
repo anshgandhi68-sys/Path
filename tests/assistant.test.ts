@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { POST as assistantPost } from "@/app/api/v1/assistant/route";
+import { GET as searchPlacesGet } from "@/app/api/v1/places/search/route";
 import { resetDemoDataset } from "@/lib/storage/repository";
 
 let tempDir: string;
@@ -99,5 +100,34 @@ describe("PATH Voice & AI Copilot Controller", () => {
 
     const dl = await ask("Download GeoJSON", "/navigate");
     expect(dl.actions[0]).toEqual({ type: "DOWNLOAD_ROUTE", format: "geojson" });
+
+    const gpx = await ask("Download GPX", "/navigate");
+    expect(gpx.actions[0]).toEqual({ type: "DOWNLOAD_ROUTE", format: "gpx" });
+  });
+
+  it("answers 'Who will see this website?', searches full citywide places, and routes citywide in Bengaluru & Mumbai", async () => {
+    const who = await ask("Who will see this website?");
+    expect(who.reply).toContain("Wheelchair");
+    expect(who.reply).toContain("BBMP");
+    expect(who.reply).toContain("BMC");
+
+    const koraToIndira = await ask("Take me from Koramangala to Indiranagar");
+    expect(koraToIndira.action.type).toBe("NAVIGATE");
+    expect(koraToIndira.action.url).toContain("city=bengaluru");
+    expect(koraToIndira.actions[1].type).toBe("SET_CITY_ROUTE");
+
+    const csmtToGateway = await ask("Route from CSMT to Gateway of India");
+    expect(csmtToGateway.action.type).toBe("NAVIGATE");
+    expect(csmtToGateway.action.url).toContain("city=mumbai");
+    expect(csmtToGateway.actions[1].type).toBe("SET_CITY_ROUTE");
+
+    const searchReq = new Request("http://localhost/api/v1/places/search?q=Whitefield&city=bengaluru");
+    const searchData = await (await searchPlacesGet(searchReq)).json();
+    expect(searchData.places.length).toBeGreaterThan(0);
+    expect(searchData.places[0].name).toContain("Whitefield");
+
+    const anyQ = await ask("Tell me something about accessibility metrics");
+    expect(anyQ.reply.toLowerCase()).not.toContain("don't have data");
+    expect(anyQ.reply).toContain("Bengaluru");
   });
 });

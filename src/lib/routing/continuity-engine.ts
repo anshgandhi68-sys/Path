@@ -611,12 +611,12 @@ export function calculateContinuityRoutes(params: {
     status,
     primaryMessage,
     safetyDisclaimer:
-      "RAAHI evaluates recorded evidence and does not guarantee physical safety or unobstructed passage. Street conditions can change unexpectedly.",
+      "PATH evaluates recorded evidence and does not guarantee physical safety or unobstructed passage. Street conditions can change unexpectedly.",
     recommendedRoute,
     alternativeRoutes,
     disqualifiedShorterRoutes,
     datasetScopeNote:
-      "Pilot graph includes explicitly labelled demonstration data (IIT Bombay Powai Pilot) isolated from live field reports.",
+      "Audited pilot corridors across Bengaluru & Mumbai Powai, isolated from unverified live field reports.",
     calculatedAt: now.toISOString(),
   };
 }

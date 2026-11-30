@@ -3,6 +3,7 @@ import type {
   BarrierCategory,
   BarrierReport,
   DatasetScope,
+  GraphSegment,
   Observation,
   SegmentVerificationStatus,
   StructuredMeasurement,
@@ -21,6 +22,8 @@ const DUPLICATE_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 
 export function submitBarrierReport(params: {
   segmentId: string;
+  customSegmentName?: string;
+  city?: "mumbai" | "bengaluru";
   category: BarrierCategory;
   description: string;
   location: [number, number];
@@ -40,7 +43,70 @@ export function submitBarrierReport(params: {
 } {
   const now = params.now ?? new Date();
   const db = readDb();
-  const segment = db.segments.find((s) => s.segmentId === params.segmentId);
+  let segment = db.segments.find((s) => s.segmentId === params.segmentId);
+  let targetSegmentId = params.segmentId;
+
+  if (!segment && params.segmentId.startsWith("city-seg-")) {
+    const nearby = db.segments.find((s) => {
+      const mid = s.geometry.coordinates[0];
+      return mid && haversineDistanceMeters(mid, params.location) <= 45;
+    });
+    if (nearby) {
+      segment = nearby;
+      targetSegmentId = nearby.segmentId;
+    } else {
+      const cityTag: "mumbai" | "bengaluru" =
+        params.city ?? (params.location[0] > 75 ? "bengaluru" : "mumbai");
+      const newSegId = `seg-city-${crypto.randomUUID().slice(0, 8)}`;
+      const endCoord: [number, number] = [
+        Number((params.location[0] + 0.00045).toFixed(6)),
+        Number((params.location[1] + 0.00025).toFixed(6)),
+      ];
+      const createdSegment: GraphSegment = {
+        segmentId: newSegId,
+        city: cityTag,
+        osmWayId: null,
+        name:
+          params.customSegmentName?.trim() ||
+          `City Street Report (${cityTag === "bengaluru" ? "Bengaluru" : "Mumbai"})`,
+        fromNodeId: cityTag === "bengaluru" ? "blr-majestic" : "node-main-gate",
+        toNodeId: cityTag === "bengaluru" ? "blr-church-east" : "node-infinite-east",
+        geometry: {
+          type: "LineString",
+          coordinates: [params.location, endCoord],
+        },
+        segmentLength: 55,
+        pedestrianPathType: "sidewalk",
+        sidewalkAvailability: "unknown",
+        surface: "unknown",
+        smoothness: "unknown",
+        measuredWidth: params.structuredMeasurement?.usableWidthMeters ?? null,
+        estimatedWidth: null,
+        measuredIncline: params.structuredMeasurement?.inclinePct ?? null,
+        stepsPresent: params.category === "stairs" ? "yes" : "unknown",
+        stepCount: null,
+        kerbType: "unknown",
+        kerbRampAvailable: params.category === "missing_kerb_ramp" ? "no" : "unknown",
+        crossingType: "unknown",
+        tactilePaving: "unknown",
+        restingAvailable: "unknown",
+        obstructionStatus: params.isTemporary ? "temporarily_blocked" : "unknown",
+        obstructionExpiresAt: null,
+        lastObservedAt: now.toISOString(),
+        sourceType: "community_report",
+        datasetScope: params.datasetScope,
+        verificationStatus: "REPORTED_UNVERIFIED",
+        evidenceConfidence: 0.45,
+        observationIds: [],
+        notes: `Community citywide report: ${params.description}`,
+        graphVersion: db.segments[0]?.graphVersion ?? "2026.11-path-india-network-v2",
+      };
+      db.segments.push(createdSegment);
+      segment = createdSegment;
+      targetSegmentId = newSegId;
+    }
+  }
+
   if (!segment) {
     throw new Error(`Unknown segmentId: ${params.segmentId}`);
   }
@@ -54,7 +120,7 @@ export function submitBarrierReport(params: {
     if (existing.category !== params.category) return false;
     const ageMs = now.getTime() - new Date(existing.createdAt).getTime();
     if (ageMs > DUPLICATE_WINDOW_MS) return false;
-    if (existing.segmentId === params.segmentId) return true;
+    if (existing.segmentId === targetSegmentId) return true;
     return (
       haversineDistanceMeters(existing.location, params.location) <=
       DUPLICATE_RADIUS_METERS
@@ -102,7 +168,7 @@ export function submitBarrierReport(params: {
 
   const report: BarrierReport = {
     reportId,
-    segmentId: params.segmentId,
+    segmentId: targetSegmentId,
     category: params.category,
     description: params.description,
     location: params.location,
@@ -122,7 +188,7 @@ export function submitBarrierReport(params: {
 
   const observation: Observation = {
     observationId,
-    segmentId: params.segmentId,
+    segmentId: targetSegmentId,
     contributorIdOrAnonymousSource: params.contributorFingerprintHash,
     coordinates: params.location,
     direction: "both",

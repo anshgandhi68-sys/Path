@@ -309,4 +309,29 @@ describe("RAAHI Journey Continuity Engine & Evidence Scenarios", () => {
     expect(indiraRes.recommendedRoute!.segmentIds).toContain("seg-blr-indiranagar-12main");
     expect(indiraRes.recommendedRoute!.segmentIds).not.toContain("seg-blr-indiranagar-pinch");
   });
+
+  it("CITYWIDE REPORT: persists barrier reports submitted on live city-seg-* corridors", () => {
+    const { report } = submitBarrierReport({
+      segmentId: "city-seg-0-1",
+      customSegmentName: "80ft Road Koramangala (220m)",
+      city: "bengaluru",
+      category: "broken_pavement",
+      description: "Storm drain cover missing near Sony World signal.",
+      location: [77.6271, 12.9352],
+      imageKey: null,
+      contributorFingerprintHash: "blr-field-user",
+      isTemporary: false,
+      structuredMeasurement: null,
+      aiAnalysis: null,
+      datasetScope: "field_observation",
+    });
+
+    expect(report.segmentId).toMatch(/^seg-city-/);
+    const dbAfter = readDb();
+    const createdSeg = dbAfter.segments.find((s) => s.segmentId === report.segmentId);
+    expect(createdSeg).toBeDefined();
+    expect(createdSeg!.city).toBe("bengaluru");
+    expect(createdSeg!.verificationStatus).toBe("REPORTED_UNVERIFIED");
+    expect(createdSeg!.name).toContain("80ft Road Koramangala");
+  });
 });

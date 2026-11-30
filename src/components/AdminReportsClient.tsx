@@ -159,7 +159,7 @@ export function AdminReportsClient() {
 
               {report.aiAnalysis && (
                 <div className="bg-[#F6F5F1] border border-[#DDDAD1] p-3 text-xs text-[#5A626A]">
-                  <strong>RAAHI Vision Note ({report.aiAnalysis.status}):</strong>{" "}
+                  <strong>PATH Vision Note ({report.aiAnalysis.status}):</strong>{" "}
                   {report.aiAnalysis.visibleObstacleDescription}
                 </div>
               )}

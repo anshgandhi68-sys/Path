@@ -36,11 +36,25 @@ export function RaahiFooter() {
               pedestrian networks. Always review disclosed segment uncertainty
               before travelling.
             </p>
-            <div className="pt-2 space-y-1 text-sm text-[#5A626A]">
+            <div className="pt-2 space-y-2 text-sm text-[#5A626A]">
               <p className="font-medium text-[#0E1621]">
-                Powai & IIT Bombay Network · Mumbai
+                Bengaluru & Mumbai Continuity Networks
               </p>
               <p>Techfest 2026–27 · Campus to Cloud (AWS)</p>
+              <div className="flex flex-wrap gap-x-5 gap-y-1.5 pt-2 text-xs uppercase tracking-[0.1em] font-medium">
+                <Link href="/about" className="hover:text-[#0D7377] transition-colors">
+                  About
+                </Link>
+                <Link href="/how-it-works" className="hover:text-[#0D7377] transition-colors">
+                  How It Works
+                </Link>
+                <Link href="/privacy" className="hover:text-[#0D7377] transition-colors">
+                  Privacy
+                </Link>
+                <Link href="/settings" className="hover:text-[#0D7377] transition-colors">
+                  Settings
+                </Link>
+              </div>
             </div>
           </div>
 

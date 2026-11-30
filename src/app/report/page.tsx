@@ -19,12 +19,20 @@ import {
 function ReportFormInner() {
   const searchParams = useSearchParams();
   const initialSegId = searchParams.get("segmentId") || "seg-infinite-mid-east";
+  const initialSegName = searchParams.get("segName");
+  const initialCity = searchParams.get("city") as "mumbai" | "bengaluru" | null;
+  const qpLng = Number(searchParams.get("lng"));
+  const qpLat = Number(searchParams.get("lat"));
+  const hasCustomCoords =
+    Number.isFinite(qpLng) && Number.isFinite(qpLat) && (qpLng !== 0 || qpLat !== 0);
 
   const [segments, setSegments] = useState<GraphSegment[]>([]);
   const [segmentId, setSegmentId] = useState(initialSegId);
   const [category, setCategory] = useState<BarrierCategory>("blocked_footpath");
   const [description, setDescription] = useState("");
-  const [coords, setCoords] = useState<[number, number]>([72.917, 19.1335]);
+  const [coords, setCoords] = useState<[number, number]>(
+    hasCustomCoords ? [qpLng, qpLat] : [72.917, 19.1335]
+  );
   const [isTemporary, setIsTemporary] = useState(false);
   const [validityHours, setValidityHours] = useState(48);
   const [consentGiven, setConsentGiven] = useState(true);
@@ -137,6 +145,15 @@ function ReportFormInner() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           segmentId,
+          customSegmentName:
+            segmentId.startsWith("city-seg-") && initialSegName
+              ? initialSegName
+              : undefined,
+          city:
+            segmentId.startsWith("city-seg-") &&
+            (initialCity === "bengaluru" || initialCity === "mumbai")
+              ? initialCity
+              : undefined,
           category,
           description,
           location: coords,
@@ -169,6 +186,9 @@ function ReportFormInner() {
       if (!res.ok) {
         throw new Error(data.error || "Failed to submit report.");
       }
+      if (data.segmentId) {
+        setSegmentId(data.segmentId);
+      }
       setSubmittedResult(data);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Submission failed.");
@@ -177,7 +197,10 @@ function ReportFormInner() {
     }
   }
 
-  const currentSegName = segments.find((s) => s.segmentId === segmentId)?.name;
+  const currentSegName =
+    segments.find((s) => s.segmentId === segmentId)?.name ??
+    initialSegName ??
+    undefined;
 
   return (
     <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-8">
@@ -303,6 +326,11 @@ function ReportFormInner() {
                 onChange={(e) => handleSegmentChange(e.target.value)}
                 className="w-full border border-[#DDDAD1] bg-[#F6F5F1] px-3 py-2.5 text-sm"
               >
+                {initialSegId.startsWith("city-seg-") && (
+                  <option value={initialSegId}>
+                    {initialSegName || "Live City Street Segment"} (LIVE OSM STREET)
+                  </option>
+                )}
                 {segments.map((s) => (
                   <option key={s.segmentId} value={s.segmentId}>
                     {s.name} ({s.verificationStatus})

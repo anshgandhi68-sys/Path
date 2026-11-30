@@ -180,7 +180,7 @@ export function analyzeNetworkBottlenecks(
         accessibleFromMainGate: reachableFromMainGate.has(n.nodeId),
       })),
     modelledDisclaimer:
-      "Modelled topological findings derived from the RAAHI Accessibility Graph. Does not represent official municipal certification or measured pedestrian volume.",
+      "Modelled topological findings derived from the PATH Accessibility Graph. Does not represent official municipal certification or measured pedestrian volume.",
   };
 }
 

@@ -11,7 +11,7 @@ export async function GET(
     return NextResponse.json(
       {
         error:
-          "Route snapshot not found or expired (RAAHI does not permanently retain personal journey histories).",
+          "Route snapshot not found or expired (PATH does not permanently retain personal journey histories).",
       },
       { status: 404 }
     );

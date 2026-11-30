@@ -36,7 +36,7 @@ export async function GET(request: Request) {
     graphVersion: PILOT_GRAPH_VERSION,
     pilotArea: PILOT_AREA_BOUNDS,
     datasetLabel: "DEMONSTRATION DATA — NOT LIVE FIELD VALIDATION",
-    attribution: "© OpenStreetMap contributors (ODbL) · RAAHI Pilot Graph",
+    attribution: "© OpenStreetMap contributors (ODbL) · PATH Accessibility Graph",
     nodes: db.nodes,
     segments: segmentsWithEval,
   });

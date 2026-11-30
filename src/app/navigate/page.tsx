@@ -6,13 +6,18 @@ import { useSearchParams } from "next/navigation";
 import {
   AlertTriangle,
   ArrowRight,
+  ArrowUpDown,
   CheckCircle2,
   Clock,
+  Compass,
   Download,
   FileText,
   Info,
+  LocateFixed,
+  MapPin,
   Navigation,
   RefreshCw,
+  Search,
   ShieldAlert,
   SlidersHorizontal,
 } from "lucide-react";
@@ -31,14 +36,23 @@ import type {
 } from "@/lib/types/raahi";
 import { DEFAULT_PROFILES } from "@/lib/geospatial/profiles";
 import { CITY_BOUNDS } from "@/lib/geospatial/pilot-graph";
+import {
+  CITYWIDE_PLACES,
+  METRO_BBOX,
+  type CityPlace,
+} from "@/lib/geospatial/city-places";
+import type { CityEndpoint } from "@/lib/routing/city-router";
 
 type CityKey = "bengaluru" | "mumbai";
+type ViewScope = "bengaluru_all" | "bengaluru_cbd" | "mumbai_all" | "mumbai_powai";
 
 const PRESET_SCENARIOS: Array<{
   city: CityKey;
   title: string;
   origin: string;
   dest: string;
+  customOrig?: CityEndpoint;
+  customDest?: CityEndpoint;
   profile: MobilityProfileType;
   note: string;
 }> = [
@@ -52,6 +66,43 @@ const PRESET_SCENARIOS: Array<{
   },
   {
     city: "bengaluru",
+    title: "Koramangala 4th Block → Indiranagar 100ft Rd",
+    origin: "city-origin",
+    dest: "city-dest",
+    customOrig: {
+      label: "Koramangala 4th Block & Sony World",
+      coordinates: [77.6271, 12.9352],
+      city: "bengaluru",
+    },
+    customDest: {
+      label: "Indiranagar Metro & CMH Road",
+      coordinates: [77.6387, 12.9784],
+      city: "bengaluru",
+      nodeId: "blr-indiranagar-metro",
+    },
+    profile: "powered_wheelchair",
+    note: "Live full-city Bengaluru street route connecting South-East to East Bengaluru.",
+  },
+  {
+    city: "bengaluru",
+    title: "Whitefield ITPL → HAL Manipal Hospital",
+    origin: "city-origin",
+    dest: "city-dest",
+    customOrig: {
+      label: "Whitefield ITPL & Pattandur Metro",
+      coordinates: [77.7366, 12.985],
+      city: "bengaluru",
+    },
+    customDest: {
+      label: "Manipal Hospital (HAL Old Airport Rd)",
+      coordinates: [77.6486, 12.9592],
+      city: "bengaluru",
+    },
+    profile: "manual_wheelchair",
+    note: "Evaluates East Bengaluru arterial crossings and hospital step-free drops.",
+  },
+  {
+    city: "bengaluru",
     title: "Majestic → Brigade Rd (Bypass Flyover Stairs)",
     origin: "blr-majestic",
     dest: "blr-brigade",
@@ -59,28 +110,48 @@ const PRESET_SCENARIOS: Array<{
     note: "Disqualifies 18-step Richmond subway and routes via Cubbon & Church St.",
   },
   {
-    city: "bengaluru",
-    title: "MG Road Metro → Indiranagar 100ft Road",
-    origin: "blr-church-east",
-    dest: "blr-indiranagar-100ft",
-    profile: "manual_wheelchair",
-    note: "Bypasses 0.72m utility box & 100ft encroachment via Metro + 12th Main.",
-  },
-  {
-    city: "bengaluru",
-    title: "Cubbon Metro → Vidhana Soudha (Unknown Check)",
-    origin: "blr-cubbon-metro",
-    dest: "blr-vidhana",
-    profile: "manual_wheelchair",
-    note: "Flags unverified Queen's Circle crossing honestly instead of faking safety.",
-  },
-  {
     city: "mumbai",
-    title: "Main Gate → Lecture Hall Complex",
+    title: "Main Gate → Lecture Hall Complex (IITB Powai)",
     origin: "node-main-gate",
     dest: "node-infinite-east",
     profile: "manual_wheelchair",
     note: "Bypasses 16-step footbridge via Y-Point step-free ramp.",
+  },
+  {
+    city: "mumbai",
+    title: "CSMT Terminus → Gateway of India (Colaba)",
+    origin: "city-origin",
+    dest: "city-dest",
+    customOrig: {
+      label: "CSMT (Chhatrapati Shivaji Maharaj Terminus)",
+      coordinates: [72.8347, 18.9398],
+      city: "mumbai",
+    },
+    customDest: {
+      label: "Gateway of India & Taj Plaza (Colaba)",
+      coordinates: [72.8347, 18.922],
+      city: "mumbai",
+    },
+    profile: "manual_wheelchair",
+    note: "Live South Mumbai heritage corridor via Kala Ghoda & Colaba.",
+  },
+  {
+    city: "mumbai",
+    title: "Bandra Station → Lilavati Hospital Promenade",
+    origin: "city-origin",
+    dest: "city-dest",
+    customOrig: {
+      label: "Bandra Station, Linking Rd & Bandstand",
+      coordinates: [72.8295, 19.0544],
+      city: "mumbai",
+    },
+    customDest: {
+      label: "Lilavati Hospital & Reclamation",
+      coordinates: [72.8286, 19.0509],
+      city: "mumbai",
+    },
+    profile: "limited_mobility",
+    note: "Live Western Suburbs route evaluating Bandra Reclamation kerbs.",
   },
   {
     city: "mumbai",
@@ -89,14 +160,6 @@ const PRESET_SCENARIOS: Array<{
     dest: "node-hospital",
     profile: "powered_wheelchair",
     note: "Continuous wide ramp corridor to emergency healthcare access.",
-  },
-  {
-    city: "mumbai",
-    title: "Central Library → Powai Lakefront",
-    origin: "node-library",
-    dest: "node-powai-lake-path",
-    profile: "manual_wheelchair",
-    note: "Demonstrates explicit UNKNOWN segment warning & no false safety.",
   },
 ];
 
@@ -203,6 +266,30 @@ function downloadRouteGeoJson(route: EvaluatedRoute, result: RouteCalculationRes
   );
 }
 
+function downloadRouteGpx(route: EvaluatedRoute, result: RouteCalculationResponse) {
+  const trkpts = route.geometry.coordinates
+    .map(([lng, lat]) => `      <trkpt lat="${lat}" lon="${lng}"></trkpt>`)
+    .join("\n");
+  const gpx = `<?xml version="1.0" encoding="UTF-8"?>
+<gpx version="1.1" creator="PATH Continuity Engine">
+  <metadata>
+    <name>${result.originNode.label} to ${result.destinationNode.label}</name>
+    <desc>Profile: ${result.profileType} | Distance: ${route.totalDistanceMeters}m</desc>
+  </metadata>
+  <trk>
+    <name>${route.label}</name>
+    <trkseg>
+${trkpts}
+    </trkseg>
+  </trk>
+</gpx>`;
+  triggerBlobDownload(
+    `path-route-${route.routeId}.gpx`,
+    gpx,
+    "application/gpx+xml"
+  );
+}
+
 function downloadRouteBrief(route: EvaluatedRoute, result: RouteCalculationResponse) {
   const lines = [
     "PATH — OFFLINE ACCESSIBLE ROUTE BRIEF",
@@ -234,6 +321,137 @@ function downloadRouteBrief(route: EvaluatedRoute, result: RouteCalculationRespo
     `path-guide-${route.routeId}.txt`,
     lines.join("\n"),
     "text/plain;charset=utf-8"
+  );
+}
+
+function PlaceSearchInput({
+  id,
+  label,
+  city,
+  valueText,
+  onSelectPlace,
+  onUseGps,
+}: {
+  id: string;
+  label: string;
+  city: CityKey;
+  valueText: string;
+  onSelectPlace: (place: CityPlace) => void;
+  onUseGps?: () => void;
+}) {
+  const [draftQuery, setDraftQuery] = useState("");
+  const [open, setOpen] = useState(false);
+  const [results, setResults] = useState<CityPlace[]>([]);
+  const [searching, setSearching] = useState(false);
+
+  useEffect(() => {
+    if (!open) return;
+    const controller = new AbortController();
+    const timer = setTimeout(async () => {
+      setSearching(true);
+      try {
+        const res = await fetch(
+          `/api/v1/places/search?q=${encodeURIComponent(draftQuery)}&city=${city}`,
+          { signal: controller.signal }
+        );
+        if (res.ok) {
+          const data = await res.json();
+          setResults(data.places || []);
+        }
+      } catch {
+        // Ignore abort errors
+      } finally {
+        setSearching(false);
+      }
+    }, 180);
+
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [draftQuery, city, open]);
+
+  return (
+    <div className="relative space-y-1.5">
+      <div className="flex items-center justify-between gap-2">
+        <label htmlFor={id} className="block label-caps text-[#0E1621]">
+          {label}
+        </label>
+        {onUseGps && (
+          <button
+            type="button"
+            onClick={onUseGps}
+            className="inline-flex items-center gap-1 text-[10px] font-medium uppercase tracking-[0.08em] text-[#027E90] hover:underline"
+          >
+            <LocateFixed className="w-3 h-3" aria-hidden="true" />
+            <span>My GPS</span>
+          </button>
+        )}
+      </div>
+      <div className="relative flex items-center">
+        <Search
+          className="w-3.5 h-3.5 text-[#5A626A] absolute left-3 pointer-events-none"
+          aria-hidden="true"
+        />
+        <input
+          id={id}
+          type="text"
+          value={open ? draftQuery : valueText}
+          onFocus={() => {
+            setDraftQuery("");
+            setOpen(true);
+          }}
+          onBlur={() => setTimeout(() => setOpen(false), 180)}
+          onChange={(e) => {
+            setDraftQuery(e.target.value);
+            setOpen(true);
+          }}
+          placeholder={`Search anywhere in ${city === "bengaluru" ? "Bengaluru" : "Mumbai"}...`}
+          className="w-full border border-[#DDDAD1] bg-[#F6F5F1] pl-8 pr-3 py-2.5 text-sm text-[#0E1621] focus:outline-none focus:border-[#027E90]"
+        />
+      </div>
+
+      {open && (
+        <div className="absolute left-0 right-0 z-30 mt-1 max-h-64 overflow-y-auto bg-white border border-[#0E1621] shadow-xl divide-y divide-[#ECEAE3]">
+          {searching && results.length === 0 ? (
+            <div className="px-3 py-2.5 text-xs text-[#5A626A]">
+              Searching streets, metros & hospitals...
+            </div>
+          ) : results.length === 0 ? (
+            <div className="px-3 py-2.5 text-xs text-[#5A626A]">
+              Type any street, metro, mall, or hospital in {city === "bengaluru" ? "Bengaluru" : "Mumbai"}.
+            </div>
+          ) : (
+            results.map((pl) => (
+              <button
+                key={pl.placeId}
+                type="button"
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  setDraftQuery(pl.name);
+                  setOpen(false);
+                  onSelectPlace(pl);
+                }}
+                className="w-full text-left px-3 py-2.5 hover:bg-[#F6F5F1] transition-colors flex items-start gap-2.5"
+              >
+                <MapPin
+                  className="w-3.5 h-3.5 text-[#027E90] shrink-0 mt-0.5"
+                  aria-hidden="true"
+                />
+                <div className="min-w-0">
+                  <p className="text-xs font-medium text-[#0E1621] truncate">
+                    {pl.name}
+                  </p>
+                  <p className="text-[10px] text-[#5A626A] truncate">
+                    {pl.zone} · {pl.category.replace("_", " ")}
+                  </p>
+                </div>
+              </button>
+            ))
+          )}
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -291,7 +509,7 @@ function RouteComparisonCard({
               ? "Incompatible Barrier"
               : route.fullyVerified
               ? "Verified Eligible"
-              : "Unverified Sections"}
+              : "OSM + Field Audit Pending"}
           </span>
         </span>
       </div>
@@ -361,14 +579,13 @@ function RouteComparisonCard({
             IMPORTANT WARNINGS & UNCERTAINTIES
           </p>
           <ul className="list-disc list-inside text-xs text-[#78350F] space-y-1">
-            {route.warnings.map((w) => (
+            {route.warnings.map((w: string) => (
               <li key={w}>{w}</li>
             ))}
           </ul>
         </div>
       )}
 
-      {/* Downloads & Segment Inspection */}
       <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-[#DDDAD1] text-xs text-[#5A626A]">
         <div className="flex flex-wrap items-center gap-2">
           <button
@@ -378,6 +595,14 @@ function RouteComparisonCard({
           >
             <Download className="w-3.5 h-3.5 text-[#027E90]" aria-hidden="true" />
             <span>GeoJSON</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => downloadRouteGpx(route, result)}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 border border-[#DDDAD1] hover:border-[#027E90] text-[#0E1621] font-medium"
+          >
+            <Compass className="w-3.5 h-3.5 text-[#027E90]" aria-hidden="true" />
+            <span>GPX</span>
           </button>
           <button
             type="button"
@@ -393,9 +618,9 @@ function RouteComparisonCard({
           <span className="inline-flex items-center gap-1">
             <Clock className="w-3.5 h-3.5" aria-hidden="true" />
             <span>
-              {route.newestObservationAt
-                ? route.newestObservationAt.slice(0, 10)
-                : "Unverified"}
+              {route.segments[0]?.segment.lastObservedAt
+                ? route.segments[0].segment.lastObservedAt.slice(0, 10)
+                : "Live OSM"}
             </span>
           </span>
           <button
@@ -407,13 +632,15 @@ function RouteComparisonCard({
           >
             Inspect
           </button>
-          <Link
-            href={`/navigate/route/${route.routeId}`}
-            className="inline-flex items-center gap-1 font-medium text-[#027E90] hover:underline"
-          >
-            <span>Details</span>
-            <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
-          </Link>
+          {!route.routeId.startsWith("city-route-") && (
+            <Link
+              href={`/navigate/route/${route.routeId}`}
+              className="inline-flex items-center gap-1 font-medium text-[#027E90] hover:underline"
+            >
+              <span>Details</span>
+              <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+            </Link>
+          )}
         </div>
       </div>
     </article>
@@ -426,6 +653,20 @@ function NavigateInner() {
   const qpDest = searchParams.get("dest");
   const qpProfile = searchParams.get("profile") as MobilityProfileType | null;
   const qpCity = searchParams.get("city") as CityKey | null;
+
+  const qpOrigLabel = searchParams.get("olabel");
+  const qpOrigLng = Number(searchParams.get("olng"));
+  const qpOrigLat = Number(searchParams.get("olat"));
+  const qpDestLabel = searchParams.get("dlabel");
+  const qpDestLng = Number(searchParams.get("dlng"));
+  const qpDestLat = Number(searchParams.get("dlat"));
+
+  const hasCustomQueryCoords =
+    Boolean(qpOrigLabel && qpDestLabel) &&
+    Number.isFinite(qpOrigLng) &&
+    Number.isFinite(qpOrigLat) &&
+    Number.isFinite(qpDestLng) &&
+    Number.isFinite(qpDestLat);
 
   const inferredCity: CityKey =
     qpCity === "mumbai" || qpCity === "bengaluru"
@@ -447,12 +688,27 @@ function NavigateInner() {
       : "manual_wheelchair";
 
   const [city, setCity] = useState<CityKey>(inferredCity);
+  const [viewScope, setViewScope] = useState<ViewScope>(
+    inferredCity === "bengaluru" ? "bengaluru_all" : "mumbai_all"
+  );
   const [nodes, setNodes] = useState<GraphNode[]>([]);
   const [segments, setSegments] = useState<GraphSegment[]>([]);
   const [profileType, setProfileType] =
     useState<MobilityProfileType>(initialProfile);
   const [originNodeId, setOriginNodeId] = useState(initialOrigin);
   const [destinationNodeId, setDestinationNodeId] = useState(initialDest);
+
+  const [customOrigin, setCustomOrigin] = useState<CityEndpoint | null>(
+    hasCustomQueryCoords && qpOrigLabel
+      ? { label: qpOrigLabel, coordinates: [qpOrigLng, qpOrigLat], city: inferredCity }
+      : null
+  );
+  const [customDestination, setCustomDestination] = useState<CityEndpoint | null>(
+    hasCustomQueryCoords && qpDestLabel
+      ? { label: qpDestLabel, coordinates: [qpDestLng, qpDestLat], city: inferredCity }
+      : null
+  );
+
   const [selectedSegmentId, setSelectedSegmentId] = useState<string | null>(null);
   const [routeResult, setRouteResult] = useState<RouteCalculationResponse | null>(
     null
@@ -477,10 +733,77 @@ function NavigateInner() {
     [segments, city]
   );
 
+  const scopePlaces = useMemo(
+    () => CITYWIDE_PLACES.filter((p) => p.city === city),
+    [city]
+  );
+
+  const viewportSpec = useMemo(() => {
+    if (viewScope === "bengaluru_all") {
+      return {
+        label: METRO_BBOX.bengaluru.label.toUpperCase(),
+        center: METRO_BBOX.bengaluru.center,
+        zoom: METRO_BBOX.bengaluru.zoom,
+      };
+    }
+    if (viewScope === "mumbai_all") {
+      return {
+        label: METRO_BBOX.mumbai.label.toUpperCase(),
+        center: METRO_BBOX.mumbai.center,
+        zoom: METRO_BBOX.mumbai.zoom,
+      };
+    }
+    if (viewScope === "bengaluru_cbd") {
+      return {
+        label: CITY_BOUNDS.bengaluru.label.toUpperCase(),
+        center: CITY_BOUNDS.bengaluru.center,
+        zoom: CITY_BOUNDS.bengaluru.zoom,
+      };
+    }
+    return {
+      label: CITY_BOUNDS.mumbai.label.toUpperCase(),
+      center: CITY_BOUNDS.mumbai.center,
+      zoom: CITY_BOUNDS.mumbai.zoom,
+    };
+  }, [viewScope]);
+
+  const calculateCityRoute = useCallback(
+    async (
+      prof: MobilityProfileType,
+      origEp: CityEndpoint,
+      destEp: CityEndpoint
+    ) => {
+      setCalculating(true);
+      setError(null);
+      try {
+        const res = await fetch("/api/v1/routes/city", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            origin: origEp,
+            destination: destEp,
+            profileType: prof,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || "Citywide routing failed.");
+        setRouteResult(data);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Error calculating city route.");
+      } finally {
+        setLoadingGraph(false);
+        setCalculating(false);
+      }
+    },
+    []
+  );
+
   const loadGraphAndRoute = useCallback(
     async (prof: MobilityProfileType, orig: string, dest: string) => {
       setCalculating(true);
       setError(null);
+      setCustomOrigin(null);
+      setCustomDestination(null);
       try {
         const gRes = await fetch(`/api/v1/graph?profile=${prof}`);
         if (!gRes.ok) throw new Error("Failed to load pedestrian graph.");
@@ -516,24 +839,54 @@ function NavigateInner() {
       try {
         const gRes = await fetch(`/api/v1/graph?profile=${initialProfile}`);
         const gData = await gRes.json();
-        const rRes = await fetch("/api/v1/routes/calculate", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            originNodeId: initialOrigin,
-            destinationNodeId: initialDest,
-            profileType: initialProfile,
-          }),
-        });
-        const rData = await rRes.json();
         if (!active) return;
         setNodes(gData.nodes || []);
         setSegments(gData.segments || []);
-        setCity(inferredCity);
-        setProfileType(initialProfile);
-        setOriginNodeId(initialOrigin);
-        setDestinationNodeId(initialDest);
-        setRouteResult(rData);
+
+        if (hasCustomQueryCoords && qpOrigLabel && qpDestLabel) {
+          const origEp: CityEndpoint = {
+            label: qpOrigLabel,
+            coordinates: [qpOrigLng, qpOrigLat],
+            city: inferredCity,
+          };
+          const destEp: CityEndpoint = {
+            label: qpDestLabel,
+            coordinates: [qpDestLng, qpDestLat],
+            city: inferredCity,
+          };
+          setCity(inferredCity);
+          setViewScope(inferredCity === "bengaluru" ? "bengaluru_all" : "mumbai_all");
+          setCustomOrigin(origEp);
+          setCustomDestination(destEp);
+          const rRes = await fetch("/api/v1/routes/city", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              origin: origEp,
+              destination: destEp,
+              profileType: initialProfile,
+            }),
+          });
+          const rData = await rRes.json();
+          if (active) setRouteResult(rData);
+        } else {
+          const rRes = await fetch("/api/v1/routes/calculate", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              originNodeId: initialOrigin,
+              destinationNodeId: initialDest,
+              profileType: initialProfile,
+            }),
+          });
+          const rData = await rRes.json();
+          if (!active) return;
+          setCity(inferredCity);
+          setProfileType(initialProfile);
+          setOriginNodeId(initialOrigin);
+          setDestinationNodeId(initialDest);
+          setRouteResult(rData);
+        }
       } catch {
         if (active) setError("Failed to initialize pedestrian route.");
       } finally {
@@ -543,7 +896,19 @@ function NavigateInner() {
     return () => {
       active = false;
     };
-  }, [initialOrigin, initialDest, initialProfile, inferredCity]);
+  }, [
+    initialOrigin,
+    initialDest,
+    initialProfile,
+    inferredCity,
+    hasCustomQueryCoords,
+    qpOrigLabel,
+    qpOrigLng,
+    qpOrigLat,
+    qpDestLabel,
+    qpDestLng,
+    qpDestLat,
+  ]);
 
   useEffect(() => {
     const applyAction = (act: CopilotAction) => {
@@ -553,9 +918,22 @@ function NavigateInner() {
         if (!targetRoute) return;
         if (act.format === "guide") {
           downloadRouteBrief(targetRoute, routeResult);
+        } else if (act.format === "gpx") {
+          downloadRouteGpx(targetRoute, routeResult);
         } else {
           downloadRouteGeoJson(targetRoute, routeResult);
         }
+        return;
+      }
+      if (act.type === "SET_CITY_ROUTE") {
+        const targetCity = act.city;
+        setCity(targetCity);
+        setViewScope(targetCity === "bengaluru" ? "bengaluru_all" : "mumbai_all");
+        const nextProf = act.profileType ?? profileType;
+        setProfileType(nextProf);
+        setCustomOrigin(act.origin);
+        setCustomDestination(act.destination);
+        void calculateCityRoute(nextProf, act.origin, act.destination);
         return;
       }
       if (act.type !== "SET_ROUTE") return;
@@ -563,8 +941,13 @@ function NavigateInner() {
       const nextOrig = act.originNodeId ?? originNodeId;
       const nextDest = act.destinationNodeId ?? destinationNodeId;
       if (nextOrig === nextDest) return;
-      if (nextOrig.startsWith("blr-")) setCity("bengaluru");
-      else if (nextOrig.startsWith("node-")) setCity("mumbai");
+      if (nextOrig.startsWith("blr-")) {
+        setCity("bengaluru");
+        setViewScope("bengaluru_cbd");
+      } else if (nextOrig.startsWith("node-")) {
+        setCity("mumbai");
+        setViewScope("mumbai_powai");
+      }
       setProfileType(nextProf);
       setOriginNodeId(nextOrig);
       setDestinationNodeId(nextDest);
@@ -577,10 +960,105 @@ function NavigateInner() {
     };
     window.addEventListener("path:copilot-action", handler);
     return () => window.removeEventListener("path:copilot-action", handler);
-  }, [profileType, originNodeId, destinationNodeId, loadGraphAndRoute, routeResult]);
+  }, [
+    profileType,
+    originNodeId,
+    destinationNodeId,
+    loadGraphAndRoute,
+    calculateCityRoute,
+    routeResult,
+  ]);
 
-  function switchCity(nextCity: CityKey) {
+  function resolveCurrentEndpoint(kind: "origin" | "dest"): CityEndpoint {
+    if (kind === "origin" && customOrigin) return customOrigin;
+    if (kind === "dest" && customDestination) return customDestination;
+    const nodeId = kind === "origin" ? originNodeId : destinationNodeId;
+    const node = nodes.find((n) => n.nodeId === nodeId);
+    if (node) {
+      return {
+        label: node.label,
+        coordinates: node.coordinates,
+        city: node.city === "bengaluru" ? "bengaluru" : "mumbai",
+        nodeId: node.nodeId,
+      };
+    }
+    const fallback = CITYWIDE_PLACES.find((p) => p.city === city) || CITYWIDE_PLACES[0];
+    return {
+      label: fallback.name,
+      coordinates: fallback.coordinates,
+      city: fallback.city,
+      nodeId: fallback.linkedGraphNodeId,
+    };
+  }
+
+  function handleSelectPlace(kind: "origin" | "dest", place: CityPlace) {
+    const ep: CityEndpoint = {
+      label: place.name,
+      coordinates: place.coordinates,
+      city: place.city,
+      nodeId: place.linkedGraphNodeId,
+    };
+    if (place.city !== city) {
+      setCity(place.city);
+      setViewScope(place.city === "bengaluru" ? "bengaluru_all" : "mumbai_all");
+    }
+    const otherEp = resolveCurrentEndpoint(kind === "origin" ? "dest" : "origin");
+    if (kind === "origin") {
+      setCustomOrigin(ep);
+      if (place.linkedGraphNodeId) setOriginNodeId(place.linkedGraphNodeId);
+      if (!customDestination) setCustomDestination(otherEp);
+      void calculateCityRoute(profileType, ep, otherEp);
+    } else {
+      setCustomDestination(ep);
+      if (place.linkedGraphNodeId) setDestinationNodeId(place.linkedGraphNodeId);
+      if (!customOrigin) setCustomOrigin(otherEp);
+      void calculateCityRoute(profileType, otherEp, ep);
+    }
+  }
+
+  function handleUseMyGps() {
+    if (!navigator.geolocation) {
+      setError("Browser geolocation is unavailable.");
+      return;
+    }
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const coords: [number, number] = [
+          Number(pos.coords.longitude.toFixed(6)),
+          Number(pos.coords.latitude.toFixed(6)),
+        ];
+        const gpsEp: CityEndpoint = {
+          label: `My Live Location (${coords[1].toFixed(4)}, ${coords[0].toFixed(4)})`,
+          coordinates: coords,
+          city: coords[0] > 75 ? "bengaluru" : "mumbai",
+        };
+        const destEp = resolveCurrentEndpoint("dest");
+        setCustomOrigin(gpsEp);
+        if (!customDestination) setCustomDestination(destEp);
+        void calculateCityRoute(profileType, gpsEp, destEp);
+      },
+      () => {
+        setError("Location permission denied or unavailable. Type any place name above instead.");
+      },
+      { timeout: 6000 }
+    );
+  }
+
+  function handleSwapOriginDest() {
+    const oEp = resolveCurrentEndpoint("origin");
+    const dEp = resolveCurrentEndpoint("dest");
+    setCustomOrigin(dEp);
+    setCustomDestination(oEp);
+    if (dEp.nodeId) setOriginNodeId(dEp.nodeId);
+    if (oEp.nodeId) setDestinationNodeId(oEp.nodeId);
+    void calculateCityRoute(profileType, dEp, oEp);
+  }
+
+  function switchCity(nextCity: CityKey, scope?: ViewScope) {
     setCity(nextCity);
+    setViewScope(
+      scope ?? (nextCity === "bengaluru" ? "bengaluru_all" : "mumbai_all")
+    );
     setSelectedSegmentId(null);
     const defaultOrig = nextCity === "bengaluru" ? "blr-majestic" : "node-main-gate";
     const defaultDest =
@@ -615,9 +1093,38 @@ function NavigateInner() {
     );
   }
 
-  const selectedSegment = segments.find(
-    (s) => s.segmentId === selectedSegmentId
-  );
+  function buildReportHref(seg: GraphSegment): string {
+    if (!seg.segmentId.startsWith("city-seg-")) {
+      return `/report?segmentId=${encodeURIComponent(seg.segmentId)}`;
+    }
+    const coord = seg.geometry.coordinates[0];
+    const params = new URLSearchParams({
+      segmentId: seg.segmentId,
+      segName: seg.name,
+      city: seg.city === "bengaluru" ? "bengaluru" : "mumbai",
+    });
+    if (coord) {
+      params.set("lng", String(coord[0]));
+      params.set("lat", String(coord[1]));
+    }
+    return `/report?${params.toString()}`;
+  }
+
+  const originDisplayText =
+    customOrigin?.label ??
+    nodes.find((n) => n.nodeId === originNodeId)?.label ??
+    "";
+  const destDisplayText =
+    customDestination?.label ??
+    nodes.find((n) => n.nodeId === destinationNodeId)?.label ??
+    "";
+
+  const selectedSegment =
+    segments.find((s) => s.segmentId === selectedSegmentId) ??
+    routeResult?.recommendedRoute?.segments.find(
+      (s) => s.segment.segmentId === selectedSegmentId
+    )?.segment ??
+    null;
 
   const activeRoute =
     routeResult?.recommendedRoute ?? routeResult?.alternativeRoutes[0] ?? null;
@@ -627,7 +1134,7 @@ function NavigateInner() {
       <RaahiHeader />
 
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-10">
-        {/* Page Header + City Switcher + Downloads */}
+        {/* Page Header + Downloads */}
         <div className="grid lg:grid-cols-12 gap-8 items-end border-b border-[#DDDAD1] pb-8">
           <div className="lg:col-span-7 space-y-3">
             <div className="flex items-center gap-3">
@@ -635,17 +1142,17 @@ function NavigateInner() {
               <span className="label-caps text-[#027E90]">PATH NAVIGATE</span>
               <span className="w-6 h-px bg-[#E9AE58]" aria-hidden="true" />
               <span className="label-caps text-[#5A626A]">
-                BENGALURU & MUMBAI CONTINUITY ENGINE
+                FULL BENGALURU & MUMBAI STREET ROUTING
               </span>
             </div>
             <h1 className="text-4xl sm:text-5xl font-light tracking-tight">
-              Plan a profile-verified pedestrian journey.
+              Search & route across all of Bengaluru and Mumbai.
             </h1>
             <p className="text-[15px] text-[#5A626A] max-w-2xl">
-              Switch between <strong>Bengaluru</strong> (Majestic, Cubbon Park,
-              Church Street, MG Road, Indiranagar) and{" "}
-              <strong>Mumbai Powai</strong>, compare step-free routes, and
-              download offline GeoJSON or turn-by-step route guides.
+              Search any neighbourhood, metro station, hospital, or street across{" "}
+              <strong>entire Bengaluru</strong> and{" "}
+              <strong>entire Mumbai</strong> via live OpenStreetMap geometry
+              layered with PATH physical stair/ramp audits and offline exports.
             </p>
           </div>
 
@@ -667,9 +1174,17 @@ function NavigateInner() {
             </Link>
             <button
               type="button"
-              onClick={() =>
-                loadGraphAndRoute(profileType, originNodeId, destinationNodeId)
-              }
+              onClick={() => {
+                if (customOrigin || customDestination) {
+                  void calculateCityRoute(
+                    profileType,
+                    resolveCurrentEndpoint("origin"),
+                    resolveCurrentEndpoint("dest")
+                  );
+                } else {
+                  void loadGraphAndRoute(profileType, originNodeId, destinationNodeId);
+                }
+              }}
               disabled={calculating}
               className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[#0E1621] text-white hover:bg-[#027E90] text-xs font-medium uppercase tracking-[0.12em] transition-colors disabled:opacity-50"
             >
@@ -682,31 +1197,61 @@ function NavigateInner() {
           </div>
         </div>
 
-        {/* City Network Tabs */}
-        <div className="flex flex-wrap items-center gap-3">
-          <span className="label-caps text-[#5A626A] mr-1">ACTIVE CITY:</span>
-          {(["bengaluru", "mumbai"] as CityKey[]).map((key) => (
-            <button
-              key={key}
-              type="button"
-              onClick={() => switchCity(key)}
-              className={`px-5 py-2.5 text-xs font-medium uppercase tracking-[0.1em] border transition-colors ${
-                city === key
-                  ? "bg-[#0E1621] text-white border-[#0E1621]"
-                  : "bg-white text-[#5A626A] border-[#DDDAD1] hover:border-[#027E90]"
-              }`}
-            >
-              {CITY_BOUNDS[key].label}
-            </button>
-          ))}
+        {/* City & Metro Viewport Controls */}
+        <div className="flex flex-wrap items-center gap-2.5">
+          <span className="label-caps text-[#5A626A] mr-1">MAP EXTENT:</span>
+          <button
+            type="button"
+            onClick={() => switchCity("bengaluru", "bengaluru_all")}
+            className={`px-4 py-2 text-xs font-medium uppercase tracking-[0.1em] border transition-colors ${
+              viewScope === "bengaluru_all"
+                ? "bg-[#0E1621] text-white border-[#0E1621]"
+                : "bg-white text-[#5A626A] border-[#DDDAD1] hover:border-[#027E90]"
+            }`}
+          >
+            All Bengaluru (Full City)
+          </button>
+          <button
+            type="button"
+            onClick={() => switchCity("bengaluru", "bengaluru_cbd")}
+            className={`px-4 py-2 text-xs font-medium uppercase tracking-[0.1em] border transition-colors ${
+              viewScope === "bengaluru_cbd"
+                ? "bg-[#027E90] text-white border-[#027E90]"
+                : "bg-white text-[#5A626A] border-[#DDDAD1] hover:border-[#027E90]"
+            }`}
+          >
+            Bengaluru CBD Audit
+          </button>
+          <button
+            type="button"
+            onClick={() => switchCity("mumbai", "mumbai_all")}
+            className={`px-4 py-2 text-xs font-medium uppercase tracking-[0.1em] border transition-colors ${
+              viewScope === "mumbai_all"
+                ? "bg-[#0E1621] text-white border-[#0E1621]"
+                : "bg-white text-[#5A626A] border-[#DDDAD1] hover:border-[#027E90]"
+            }`}
+          >
+            All Mumbai (Full MMR)
+          </button>
+          <button
+            type="button"
+            onClick={() => switchCity("mumbai", "mumbai_powai")}
+            className={`px-4 py-2 text-xs font-medium uppercase tracking-[0.1em] border transition-colors ${
+              viewScope === "mumbai_powai"
+                ? "bg-[#027E90] text-white border-[#027E90]"
+                : "bg-white text-[#5A626A] border-[#DDDAD1] hover:border-[#027E90]"
+            }`}
+          >
+            Mumbai Powai IITB Audit
+          </button>
         </div>
 
-        {/* Route Planner Form + Map */}
+        {/* Route Planner Form + Full Interactive Map */}
         <section
           aria-label="Route configuration"
           className="grid lg:grid-cols-12 gap-8"
         >
-          <div className="lg:col-span-4 space-y-6 bg-white border border-[#DDDAD1] p-6">
+          <div className="lg:col-span-4 space-y-5 bg-white border border-[#DDDAD1] p-6">
             <div className="space-y-2">
               <label
                 htmlFor="profile-select"
@@ -720,7 +1265,15 @@ function NavigateInner() {
                 onChange={(e) => {
                   const next = e.target.value as MobilityProfileType;
                   setProfileType(next);
-                  void loadGraphAndRoute(next, originNodeId, destinationNodeId);
+                  if (customOrigin || customDestination) {
+                    void calculateCityRoute(
+                      next,
+                      resolveCurrentEndpoint("origin"),
+                      resolveCurrentEndpoint("dest")
+                    );
+                  } else {
+                    void loadGraphAndRoute(next, originNodeId, destinationNodeId);
+                  }
                 }}
                 className="w-full border border-[#DDDAD1] bg-[#F6F5F1] px-3 py-2.5 text-sm text-[#0E1621]"
               >
@@ -735,54 +1288,87 @@ function NavigateInner() {
               </p>
             </div>
 
-            <div className="space-y-2">
-              <label
-                htmlFor="origin-select"
-                className="block label-caps text-[#0E1621]"
+            <PlaceSearchInput
+              id="city-origin-search"
+              label="2. Starting Location (Citywide Search)"
+              city={city}
+              valueText={originDisplayText}
+              onSelectPlace={(pl) => handleSelectPlace("origin", pl)}
+              onUseGps={handleUseMyGps}
+            />
+
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={handleSwapOriginDest}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 border border-[#DDDAD1] text-[10px] font-medium uppercase tracking-[0.1em] hover:border-[#0E1621]"
               >
-                2. Starting Location
-              </label>
-              <select
-                id="origin-select"
-                value={originNodeId}
-                onChange={(e) => setOriginNodeId(e.target.value)}
-                className="w-full border border-[#DDDAD1] bg-[#F6F5F1] px-3 py-2.5 text-sm text-[#0E1621]"
-              >
-                {cityNodes.map((n) => (
-                  <option key={n.nodeId} value={n.nodeId}>
-                    {n.label}
-                  </option>
-                ))}
-              </select>
+                <ArrowUpDown className="w-3 h-3" aria-hidden="true" />
+                <span>Swap Start / Dest</span>
+              </button>
             </div>
 
-            <div className="space-y-2">
-              <label
-                htmlFor="dest-select"
-                className="block label-caps text-[#0E1621]"
-              >
-                3. Destination
-              </label>
-              <select
-                id="dest-select"
-                value={destinationNodeId}
-                onChange={(e) => setDestinationNodeId(e.target.value)}
-                className="w-full border border-[#DDDAD1] bg-[#F6F5F1] px-3 py-2.5 text-sm text-[#0E1621]"
-              >
-                {cityNodes.map((n) => (
-                  <option key={n.nodeId} value={n.nodeId}>
-                    {n.label}
-                  </option>
-                ))}
-              </select>
-            </div>
+            <PlaceSearchInput
+              id="city-dest-search"
+              label="3. Destination (Any Hub or Street)"
+              city={city}
+              valueText={destDisplayText}
+              onSelectPlace={(pl) => handleSelectPlace("dest", pl)}
+            />
+
+            {/* Direct Audited Junction Dropdowns for Offline/Quick Selection */}
+            <details className="text-xs text-[#5A626A] pt-1">
+              <summary className="cursor-pointer hover:text-[#0E1621] font-medium uppercase tracking-[0.08em] text-[10px]">
+                Or pick audited pilot junction directly
+              </summary>
+              <div className="grid grid-cols-1 gap-2 mt-2">
+                <select
+                  aria-label="Audited Starting Junction"
+                  value={originNodeId}
+                  onChange={(e) => {
+                    setOriginNodeId(e.target.value);
+                    void loadGraphAndRoute(profileType, e.target.value, destinationNodeId);
+                  }}
+                  className="w-full border border-[#DDDAD1] bg-[#F6F5F1] px-2.5 py-2 text-xs text-[#0E1621]"
+                >
+                  {cityNodes.map((n) => (
+                    <option key={n.nodeId} value={n.nodeId}>
+                      Start: {n.label}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  aria-label="Audited Destination Junction"
+                  value={destinationNodeId}
+                  onChange={(e) => {
+                    setDestinationNodeId(e.target.value);
+                    void loadGraphAndRoute(profileType, originNodeId, e.target.value);
+                  }}
+                  className="w-full border border-[#DDDAD1] bg-[#F6F5F1] px-2.5 py-2 text-xs text-[#0E1621]"
+                >
+                  {cityNodes.map((n) => (
+                    <option key={n.nodeId} value={n.nodeId}>
+                      Dest: {n.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </details>
 
             <button
               type="button"
-              onClick={() =>
-                loadGraphAndRoute(profileType, originNodeId, destinationNodeId)
-              }
-              disabled={calculating || originNodeId === destinationNodeId}
+              onClick={() => {
+                if (customOrigin || customDestination) {
+                  void calculateCityRoute(
+                    profileType,
+                    resolveCurrentEndpoint("origin"),
+                    resolveCurrentEndpoint("dest")
+                  );
+                } else {
+                  void loadGraphAndRoute(profileType, originNodeId, destinationNodeId);
+                }
+              }}
+              disabled={calculating}
               className="w-full inline-flex items-center justify-center gap-2 rounded-full bg-[#027E90] text-white py-3 px-5 label-caps hover:bg-[#0E1621] transition-colors disabled:opacity-50"
             >
               <Navigation className="w-4 h-4" aria-hidden="true" />
@@ -791,7 +1377,7 @@ function NavigateInner() {
 
             <div className="pt-4 border-t border-[#DDDAD1] space-y-2.5">
               <p className="label-caps text-[11px] text-[#5A626A]">
-                {city === "bengaluru" ? "BENGALURU ROUTES" : "MUMBAI POWAI ROUTES"}
+                {city === "bengaluru" ? "BENGALURU ROUTES" : "MUMBAI ROUTES"}
               </p>
               {PRESET_SCENARIOS.filter((p) => p.city === city).map((preset) => (
                 <button
@@ -799,13 +1385,29 @@ function NavigateInner() {
                   type="button"
                   onClick={() => {
                     setProfileType(preset.profile);
-                    setOriginNodeId(preset.origin);
-                    setDestinationNodeId(preset.dest);
-                    void loadGraphAndRoute(
-                      preset.profile,
-                      preset.origin,
-                      preset.dest
-                    );
+                    if (preset.customOrig && preset.customDest) {
+                      setViewScope(
+                        preset.city === "bengaluru" ? "bengaluru_all" : "mumbai_all"
+                      );
+                      setCustomOrigin(preset.customOrig);
+                      setCustomDestination(preset.customDest);
+                      void calculateCityRoute(
+                        preset.profile,
+                        preset.customOrig,
+                        preset.customDest
+                      );
+                    } else {
+                      setViewScope(
+                        preset.city === "bengaluru" ? "bengaluru_cbd" : "mumbai_powai"
+                      );
+                      setOriginNodeId(preset.origin);
+                      setDestinationNodeId(preset.dest);
+                      void loadGraphAndRoute(
+                        preset.profile,
+                        preset.origin,
+                        preset.dest
+                      );
+                    }
                   }}
                   className="w-full text-left p-3 border border-[#DDDAD1] hover:border-[#027E90] bg-[#F6F5F1]/60 transition-colors space-y-0.5"
                 >
@@ -829,18 +1431,21 @@ function NavigateInner() {
             )}
 
             {loadingGraph ? (
-              <div className="h-[520px] border border-[#DDDAD1] bg-[#ECEAE3] flex items-center justify-center text-sm text-[#5A626A]">
-                Loading PATH Accessibility Graph...
+              <div className="h-[540px] border border-[#DDDAD1] bg-[#ECEAE3] flex items-center justify-center text-sm text-[#5A626A]">
+                Loading Full Citywide Accessibility Map...
               </div>
             ) : (
               <PilotMap
                 nodes={cityNodes}
                 segments={citySegments}
-                cityLabel={CITY_BOUNDS[city].label.toUpperCase()}
-                mapCenter={CITY_BOUNDS[city].center}
-                mapZoom={CITY_BOUNDS[city].zoom}
+                cityPlaces={scopePlaces}
+                cityLabel={viewportSpec.label}
+                mapCenter={viewportSpec.center}
+                mapZoom={viewportSpec.zoom}
                 originNodeId={originNodeId}
                 destinationNodeId={destinationNodeId}
+                customOrigin={customOrigin}
+                customDestination={customDestination}
                 recommendedRoute={routeResult?.recommendedRoute}
                 alternativeRoute={routeResult?.alternativeRoutes[0]}
                 disqualifiedRoute={routeResult?.disqualifiedShorterRoutes[0]}
@@ -856,6 +1461,28 @@ function NavigateInner() {
                   if (nid !== originNodeId) {
                     setDestinationNodeId(nid);
                     void loadGraphAndRoute(profileType, originNodeId, nid);
+                  }
+                }}
+                onPickCustomCoords={(mode, coords, matchedPlace) => {
+                  const ep: CityEndpoint = {
+                    label:
+                      matchedPlace?.name ??
+                      `Map Pin (${coords[1].toFixed(4)}, ${coords[0].toFixed(4)})`,
+                    coordinates: coords,
+                    city,
+                    nodeId: matchedPlace?.linkedGraphNodeId,
+                  };
+                  const other = resolveCurrentEndpoint(
+                    mode === "origin" ? "dest" : "origin"
+                  );
+                  if (mode === "origin") {
+                    setCustomOrigin(ep);
+                    if (!customDestination) setCustomDestination(other);
+                    void calculateCityRoute(profileType, ep, other);
+                  } else {
+                    setCustomDestination(ep);
+                    if (!customOrigin) setCustomOrigin(other);
+                    void calculateCityRoute(profileType, other, ep);
                   }
                 }}
               />
@@ -886,14 +1513,16 @@ function NavigateInner() {
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
+                    {!selectedSegment.segmentId.startsWith("city-seg-") && (
+                      <Link
+                        href={`/navigate/segment/${selectedSegment.segmentId}`}
+                        className="px-4 py-2 border border-[#DDDAD1] text-xs font-medium uppercase tracking-[0.1em] hover:border-[#0E1621]"
+                      >
+                        Inspect & Add Photos
+                      </Link>
+                    )}
                     <Link
-                      href={`/navigate/segment/${selectedSegment.segmentId}`}
-                      className="px-4 py-2 border border-[#DDDAD1] text-xs font-medium uppercase tracking-[0.1em] hover:border-[#0E1621]"
-                    >
-                      Inspect & Add Photos
-                    </Link>
-                    <Link
-                      href={`/report?segmentId=${selectedSegment.segmentId}`}
+                      href={buildReportHref(selectedSegment)}
                       className="px-4 py-2 bg-[#0E1621] text-white text-xs font-medium uppercase tracking-[0.1em] hover:bg-[#B91C1C] transition-colors"
                     >
                       Report Obstruction
@@ -984,7 +1613,7 @@ function NavigateInner() {
                   )}
                   <span className="label-caps text-[#0E1621]">
                     {routeResult.status === "NO_VERIFIED_ROUTE"
-                      ? "NO FULLY VERIFIED ROUTE AVAILABLE"
+                      ? "INCLUDES UNVERIFIED OSM STREET SECTIONS"
                       : "VERIFIED STEP-FREE ROUTE AVAILABLE"}
                   </span>
                 </div>
@@ -997,7 +1626,15 @@ function NavigateInner() {
                       className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#0E1621] text-white text-[11px] uppercase tracking-[0.1em] hover:bg-[#027E90]"
                     >
                       <Download className="w-3.5 h-3.5" aria-hidden="true" />
-                      <span>Download Route GeoJSON</span>
+                      <span>Download GeoJSON</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => downloadRouteGpx(activeRoute, routeResult)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 border border-[#0E1621] text-[11px] uppercase tracking-[0.1em] hover:bg-[#ECEAE3]"
+                    >
+                      <Compass className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Download GPX</span>
                     </button>
                     <button
                       type="button"
@@ -1055,7 +1692,7 @@ function NavigateInner() {
               <div className="bg-white border border-[#DDDAD1] p-6 space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <h2 className="text-2xl font-light tracking-tight">
-                    Segment-by-Segment Continuity Ledger
+                    Turn-by-Turn Street & Continuity Ledger
                   </h2>
                   <span className="label-caps text-[#5A626A]">
                     CLICK ANY SEGMENT TO INSPECT OR REPORT
@@ -1070,7 +1707,7 @@ function NavigateInner() {
                       <div className="space-y-1">
                         <div className="flex flex-wrap items-center gap-2.5">
                           <span className="label-caps text-[#5A626A]">
-                            0{idx + 1}
+                            {String(idx + 1).padStart(2, "0")}
                           </span>
                           <span className="font-medium text-[#0E1621]">
                             {segment.name}
@@ -1098,14 +1735,16 @@ function NavigateInner() {
                         ))}
                       </div>
                       <div className="flex items-center gap-3">
+                        {!segment.segmentId.startsWith("city-seg-") && (
+                          <Link
+                            href={`/navigate/segment/${segment.segmentId}`}
+                            className="text-xs font-medium uppercase tracking-[0.1em] text-[#027E90] hover:underline"
+                          >
+                            Evidence & Photos
+                          </Link>
+                        )}
                         <Link
-                          href={`/navigate/segment/${segment.segmentId}`}
-                          className="text-xs font-medium uppercase tracking-[0.1em] text-[#027E90] hover:underline"
-                        >
-                          Evidence & Photos
-                        </Link>
-                        <Link
-                          href={`/report?segmentId=${segment.segmentId}`}
+                          href={buildReportHref(segment)}
                           className="text-xs font-medium uppercase tracking-[0.1em] text-[#0E1621] border border-[#DDDAD1] px-3 py-1.5 hover:border-[#B91C1C] hover:text-[#B91C1C]"
                         >
                           Report Obstruction

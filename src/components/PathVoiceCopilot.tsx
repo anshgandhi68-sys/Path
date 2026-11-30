@@ -73,10 +73,10 @@ export function dispatchCopilotAction(action: CopilotAction) {
 }
 
 const SUGGESTIONS = [
-  "Hello",
-  "Route from Majestic to Church Street",
+  "Who will see this website?",
+  "Route from Koramangala to Indiranagar",
+  "Route from CSMT to Gateway of India",
   "Take me from Main Gate to Lecture Hall Complex",
-  "Tell me about Church Street",
   "Download GeoJSON",
   "What barriers exist right now?",
 ];
@@ -90,8 +90,15 @@ function localClientFallback(trimmed: string): {
   if (/^h+e+l+o+/.test(clean) || /^h+i+$/.test(clean) || /^h+e+y+$/.test(clean)) {
     return {
       reply:
-        "Hello! I am your private PATH Voice Copilot. Ask me to route in Bengaluru or Mumbai, open any page, or download your accessible route.",
+        "Hello! I am your private PATH Voice Copilot. I know all of Bengaluru and Mumbai — ask me to route anywhere, answer who uses PATH, or download your accessible route.",
       actions: [],
+    };
+  }
+  if (lower.includes("who will see") || lower.includes("who uses")) {
+    return {
+      reply:
+        "PATH serves wheelchair riders, seniors, caregivers, street auditors, BBMP/BMC city planners, and accessibility researchers across Bengaluru & Mumbai.",
+      actions: [{ type: "NAVIGATE", url: "/stories", label: "View Who Uses PATH" }],
     };
   }
   if (lower.includes("scroll down")) {

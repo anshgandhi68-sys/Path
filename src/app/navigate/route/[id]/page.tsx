@@ -22,7 +22,7 @@ export default async function RouteDetailPage({
           href="/navigate"
           className="label-caps text-[#0D7377] hover:underline"
         >
-          ← BACK TO RAAHI NAVIGATE
+          ← BACK TO PATH NAVIGATE
         </Link>
 
         {!cached ? (
@@ -31,8 +31,8 @@ export default async function RouteDetailPage({
               Route snapshot expired or not retained
             </h1>
             <p className="text-sm text-[#5A626A]">
-              Per RAAHI privacy rules, personal route histories are not stored
-              permanently on servers. Recalculate a route in RAAHI Navigate to
+              Per PATH privacy rules, personal route histories are not stored
+              permanently on servers. Recalculate a route in PATH Navigate to
               inspect live segments.
             </p>
             <Link

@@ -65,6 +65,8 @@ export async function POST(request: Request) {
   try {
     const result = submitBarrierReport({
       segmentId: parsed.data.segmentId,
+      customSegmentName: parsed.data.customSegmentName,
+      city: parsed.data.city,
       category: parsed.data.category,
       description: parsed.data.description,
       location: parsed.data.location,
@@ -80,6 +82,7 @@ export async function POST(request: Request) {
     return NextResponse.json(
       {
         reportId: result.report.reportId,
+        segmentId: result.report.segmentId,
         observationId: result.observation.observationId,
         status: result.report.status,
         duplicateDetected: result.duplicateDetected,

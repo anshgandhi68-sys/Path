@@ -64,6 +64,36 @@ const STORIES = [
     actionHref: "/report",
     actionLabel: "Open PATH Vision Reporting",
   },
+  {
+    id: "karthik",
+    name: "Karthik · Product Designer (Bengaluru)",
+    profileLabel: "POWERED WHEELCHAIR",
+    routeTitle: "Koramangala 4th Block → Indiranagar 100ft Rd",
+    image: "/images/tactile-kerb.jpg",
+    alt: "Wide TenderSURE footpath with tactile paving and dropped kerb in Bengaluru",
+    challenge:
+      "Crossing between South-East and East Bengaluru often funnels wheelchair users onto high-speed Inner Ring Road intersections or two-wheeler-blocked 100ft Road sidewalks.",
+    howPathHelps:
+      "PATH combines live OpenStreetMap street geometry with audited TenderSURE corridors and interior 12th Main bypasses while honestly disclosing any unverified arterial junctions.",
+    actionHref:
+      "/navigate?city=bengaluru&olabel=Koramangala%204th%20Block%20%26%20Sony%20World&olng=77.6271&olat=12.9352&dlabel=Indiranagar%20100ft%20Road%20%26%2012th%20Main&dlng=77.6412&dlat=12.9719&profile=powered_wheelchair",
+    actionLabel: "Simulate Bengaluru City Route",
+  },
+  {
+    id: "lakshmi",
+    name: "Lakshmi · Hospital Visitor (Bengaluru)",
+    profileLabel: "MANUAL WHEELCHAIR",
+    routeTitle: "KSR Majestic Metro → Church Street Promenade",
+    image: "/images/campus-ramp.jpg",
+    alt: "Continuous step-free metro approach and granite promenade corridor",
+    challenge:
+      "Legacy pedestrian subways near busy transit junctions rely on steep concrete stairs with out-of-order escalators, trapping manual wheelchair riders mid-commute.",
+    howPathHelps:
+      "PATH disqualifies stair subways and guides Lakshmi along Namma Metro elevator links, level Cubbon Park avenues, and the 3.0m TenderSURE Church Street promenade.",
+    actionHref:
+      "/navigate?city=bengaluru&origin=blr-majestic&dest=blr-church-east&profile=manual_wheelchair",
+    actionLabel: "Simulate Majestic → Church St",
+  },
 ];
 
 export default function StoriesPage() {
@@ -152,6 +182,56 @@ export default function StoriesPage() {
             </article>
           ))}
         </div>
+
+        {/* WHO WILL SEE & USE PATH */}
+        <section className="bg-white border border-[#DDDAD1] p-8 sm:p-10 space-y-6">
+          <div className="space-y-2 border-b border-[#DDDAD1] pb-5">
+            <span className="label-caps text-[#027E90]">
+              AUDIENCE & ECOSYSTEM · WHO WILL SEE & USE PATH
+            </span>
+            <h2 className="text-3xl font-light tracking-tight">
+              Six connected groups served by one shared accessibility graph.
+            </h2>
+          </div>
+          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-6 text-sm">
+            {[
+              {
+                role: "01 · Daily Pedestrians & Wheelchair Riders",
+                desc: "Manual & powered wheelchair users planning step-free commutes across Bengaluru and Mumbai without gambling on stairs or narrow kerbs.",
+              },
+              {
+                role: "02 · Senior Citizens & Caregivers",
+                desc: "Older adults, post-injury walkers, and parents with strollers seeking flat crossings, resting benches, and safe sidewalk surfaces.",
+              },
+              {
+                role: "03 · Community Street Auditors",
+                desc: "Students and residents using PATH Vision to paste or capture live barrier photos that update routing in minutes.",
+              },
+              {
+                role: "04 · Campus & Facility Cells (IITB)",
+                desc: "University accessibility cells verifying ramps between hostels, Lecture Hall Complex, Library, and Campus Hospital.",
+              },
+              {
+                role: "05 · Municipal Planners (BBMP & BMC)",
+                desc: "Urban engineers viewing City Intelligence bottlenecks to see which single missing kerb ramp disconnects a hospital or metro.",
+              },
+              {
+                role: "06 · Researchers & Civic Builders",
+                desc: "Accessibility advocates exporting GeoJSON/GPX routes and open CPWD 2021 continuity benchmarks.",
+              },
+            ].map((item) => (
+              <div
+                key={item.role}
+                className="border border-[#ECEAE3] bg-[#F6F5F1]/60 p-5 space-y-2"
+              >
+                <p className="label-caps text-[11px] text-[#027E90]">
+                  {item.role}
+                </p>
+                <p className="text-[#5A626A] leading-relaxed">{item.desc}</p>
+              </div>
+            ))}
+          </div>
+        </section>
       </main>
       <RaahiFooter />
     </div>

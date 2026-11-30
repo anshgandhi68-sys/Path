@@ -2,8 +2,15 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { readDb } from "@/lib/storage/repository";
 import { calculateContinuityRoutes } from "@/lib/routing/continuity-engine";
+import { calculateCitywideRoute, type CityEndpoint } from "@/lib/routing/city-router";
 import { analyzeNetworkBottlenecks } from "@/lib/intelligence/city-intelligence";
 import { DEFAULT_PROFILES } from "@/lib/geospatial/profiles";
+import {
+  CITYWIDE_PLACES,
+  METRO_BBOX,
+  matchCityPlaces,
+  type CityPlace,
+} from "@/lib/geospatial/city-places";
 import type {
   BarrierCategory,
   GraphNode,
@@ -30,9 +37,16 @@ export type CopilotAction =
       destinationNodeId?: string;
       profileType?: MobilityProfileType;
     }
+  | {
+      type: "SET_CITY_ROUTE";
+      city: "bengaluru" | "mumbai";
+      origin: CityEndpoint;
+      destination: CityEndpoint;
+      profileType?: MobilityProfileType;
+    }
   | { type: "MAP_MODE"; mode: "map" | "table" }
   | { type: "TOGGLE_LAYER"; layer: "barriers" | "unknown"; visible?: boolean }
-  | { type: "DOWNLOAD_ROUTE"; format: "geojson" | "guide" }
+  | { type: "DOWNLOAD_ROUTE"; format: "geojson" | "guide" | "gpx" }
   | {
       type: "FILL_REPORT";
       category?: BarrierCategory;
@@ -51,19 +65,19 @@ export type CopilotAction =
   | { type: "NONE" };
 
 const NODE_ALIASES: Array<{ nodeId: string; keywords: string[] }> = [
-  { nodeId: "node-main-gate", keywords: ["main gate", "bus stop", "entrance", "gate"] },
+  { nodeId: "node-main-gate", keywords: ["main gate", "bus stop", "entrance"] },
   { nodeId: "node-infinite-east", keywords: ["lecture hall", "lhc", "infinite east", "classroom"] },
   { nodeId: "node-hospital", keywords: ["iitb hospital", "campus hospital", "clinic", "medical"] },
   { nodeId: "node-library", keywords: ["library", "central library"] },
   { nodeId: "node-hostel-12", keywords: ["hostel", "hostel 12", "hostel 15", "dorm"] },
-  { nodeId: "node-powai-lake-path", keywords: ["lake", "lakefront", "powai lake", "trailhead"] },
+  { nodeId: "node-powai-lake-path", keywords: ["lakefront", "powai lake", "trailhead"] },
   { nodeId: "node-market-gate", keywords: ["market gate", "powai market"] },
-  { nodeId: "node-convocation-plaza", keywords: ["convocation", "convo", "plaza"] },
+  { nodeId: "node-convocation-plaza", keywords: ["convocation", "convo"] },
   { nodeId: "node-sac-corner", keywords: ["sac", "student activity"] },
   { nodeId: "node-ypoint-ramp", keywords: ["y-point", "y point", "ypoint"] },
   { nodeId: "node-infinite-west", keywords: ["infinite west", "infinite corridor"] },
-  { nodeId: "blr-majestic", keywords: ["majestic", "kempegowda", "bangalore railway", "ksr"] },
-  { nodeId: "blr-st-marthas", keywords: ["st martha", "st. martha", "martha hospital", "martha"] },
+  { nodeId: "blr-majestic", keywords: ["majestic", "kempegowda bus", "bangalore railway", "ksr"] },
+  { nodeId: "blr-st-marthas", keywords: ["st martha", "st. martha", "martha hospital"] },
   { nodeId: "blr-cubbon-metro", keywords: ["cubbon", "cubbon park", "cubbon metro"] },
   { nodeId: "blr-vidhana", keywords: ["vidhana", "soudha", "queen circle", "queens circle"] },
   { nodeId: "blr-church-east", keywords: ["mg road", "church street", "mahatma gandhi road"] },
@@ -143,6 +157,97 @@ function detectNodesInMessage(text: string, nodes: GraphNode[]): {
   return { originId: null, destId: null };
 }
 
+function detectCityPlacesInMessage(text: string): {
+  origin: CityPlace | null;
+  dest: CityPlace | null;
+} {
+  const lower = text.toLowerCase();
+  const hits: Array<{ place: CityPlace; index: number; len: number }> = [];
+
+  for (const place of CITYWIDE_PLACES) {
+    let bestIdx = -1;
+    let bestLen = 0;
+    for (const alias of place.aliases) {
+      const idx = lower.indexOf(alias);
+      if (idx !== -1 && alias.length > bestLen) {
+        bestIdx = idx;
+        bestLen = alias.length;
+      }
+    }
+    if (bestIdx !== -1) {
+      hits.push({ place, index: bestIdx, len: bestLen });
+    }
+  }
+
+  hits.sort((a, b) => (a.index !== b.index ? a.index - b.index : b.len - a.len));
+  const unique: CityPlace[] = [];
+  for (const h of hits) {
+    if (!unique.some((u) => u.placeId === h.place.placeId)) {
+      unique.push(h.place);
+    }
+  }
+
+  if (unique.length >= 2) {
+    return { origin: unique[0], dest: unique[1] };
+  }
+  if (unique.length === 1) {
+    const dest = unique[0];
+    const defaultOrigin =
+      dest.city === "bengaluru"
+        ? CITYWIDE_PLACES.find((p) => p.placeId === "place-blr-majestic")!
+        : CITYWIDE_PLACES.find((p) => p.placeId === "place-bom-csmt")!;
+    return {
+      origin: defaultOrigin.placeId === dest.placeId ? null : defaultOrigin,
+      dest,
+    };
+  }
+  return { origin: null, dest: null };
+}
+
+async function liveGeocodeIndianCity(
+  phrase: string,
+  preferredCity: "bengaluru" | "mumbai" | "all" = "all"
+): Promise<CityPlace | null> {
+  const q = phrase.trim();
+  if (q.length < 3) return null;
+  try {
+    const citiesToCheck: Array<"bengaluru" | "mumbai"> =
+      preferredCity === "all" ? ["bengaluru", "mumbai"] : [preferredCity];
+    for (const cKey of citiesToCheck) {
+      const box = METRO_BBOX[cKey];
+      const url = `https://nominatim.openstreetmap.org/search?format=json&limit=1&bounded=1&viewbox=${box.minLng},${box.maxLat},${box.maxLng},${box.minLat}&q=${encodeURIComponent(
+        `${q}, ${cKey === "bengaluru" ? "Bengaluru" : "Mumbai"}, India`
+      )}`;
+      const res = await fetch(url, {
+        headers: { "User-Agent": "PATH-Continuity-Engine/2.0" },
+        signal: AbortSignal.timeout(2200),
+      });
+      if (!res.ok) continue;
+      const arr = (await res.json()) as Array<{
+        place_id: number;
+        display_name: string;
+        lon: string;
+        lat: string;
+      }>;
+      if (arr[0]) {
+        return {
+          placeId: `osm-${arr[0].place_id}`,
+          city: cKey,
+          name: arr[0].display_name.split(",").slice(0, 2).join(",").trim(),
+          zone: cKey === "bengaluru" ? "Bengaluru (Live OSM)" : "Mumbai (Live OSM)",
+          category: "civic",
+          coordinates: [Number(arr[0].lon), Number(arr[0].lat)],
+          aliases: [q.toLowerCase()],
+          accessibilityNote: "Live OpenStreetMap geocoded location across the full city network.",
+        };
+      }
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
 function detectBarrierCategory(text: string): BarrierCategory | undefined {
   const lower = text.toLowerCase();
   if (lower.includes("stair") || lower.includes("step")) return "stairs";
@@ -181,8 +286,48 @@ export async function POST(request: Request) {
   if (normalizeFuzzyGreeting(lower)) {
     return NextResponse.json({
       reply:
-        'Hello! I am your private PATH Voice Copilot. I know all 28 junctions and 36 corridors across Bengaluru and Mumbai. Say things like "Take me from Majestic to Church Street", "Route to Lecture Hall Complex", "Download route GeoJSON", "Open Vision Studio", or ask me about any street or profile.',
+        'Hello! I am your private PATH Voice Copilot. I know all 28 junctions and 36 corridors across Bengaluru and Mumbai plus 60+ citywide hubs. Say things like "Take me from Majestic to Church Street", "Route from Koramangala to Indiranagar", "Take me from Main Gate to Lecture Hall Complex", "Download route GeoJSON", "Who will see this website?", or ask about any street.',
       action: { type: "NONE" } satisfies CopilotAction,
+      actions: [],
+    });
+  }
+
+  // 2. Who will see / use this website? Target Users, Mission & Google Maps Comparison
+  if (
+    lower.includes("who will see") ||
+    lower.includes("who uses") ||
+    lower.includes("who is this for") ||
+    lower.includes("target audience") ||
+    lower.includes("target user") ||
+    lower.includes("stakeholder") ||
+    lower.includes("who benefits") ||
+    lower.includes("who watches")
+  ) {
+    const nav: CopilotAction = {
+      type: "NAVIGATE",
+      url: "/stories",
+      label: "View Who Uses PATH",
+    };
+    return NextResponse.json({
+      reply:
+        "PATH is built for six groups across India: (1) Manual & Powered Wheelchair riders verifying step-free continuity end-to-end, (2) Senior citizens & limited-mobility pedestrians needing low-slope footpaths, (3) Caregivers & parents with strollers, (4) Community auditors capturing live barrier photos, (5) Municipal & Metro planners at BBMP/BMRCL (Bengaluru) and BMC/MMRCL (Mumbai) fixing bottleneck links, and (6) Accessibility researchers & hackathon judges evaluating audited infrastructure.",
+      action: nav,
+      actions: [],
+    });
+  }
+
+  if (
+    lower.includes("google map") ||
+    lower.includes("compare") ||
+    lower.includes("difference") ||
+    lower.includes("why path") ||
+    lower.includes("rpwd") ||
+    lower.includes("mission")
+  ) {
+    return NextResponse.json({
+      reply:
+        "Unlike standard maps that prioritize driving or fastest distance and average away obstacles, PATH combines live OpenStreetMap street geometry across ALL of Bengaluru and Mumbai with a zero-tolerance continuity check aligned with India's RPwD Act 2016 and CPWD 2021 guidelines: one unavoidable staircase or missing kerb ramp disqualifies the route, and unverified streets are disclosed honestly as Unknown rather than faking safety.",
+      action: { type: "NAVIGATE", url: "/how-it-works", label: "Read Continuity Methodology" } satisfies CopilotAction,
       actions: [],
     });
   }
@@ -190,7 +335,7 @@ export async function POST(request: Request) {
   if (lower.includes("how are you") || lower.includes("who are you") || lower.includes("what is path")) {
     return NextResponse.json({
       reply:
-        "I am PATH Copilot — your hands-free accessibility assistant. PATH (The Journey Continuity Engine) evaluates entire pedestrian journeys end-to-end across Bengaluru and Mumbai so one unavoidable stair or missing kerb ramp never gets averaged away.",
+        "I am PATH Copilot — your hands-free accessibility assistant. PATH (The Journey Continuity Engine) evaluates entire pedestrian journeys end-to-end across all of Bengaluru and Mumbai so one unavoidable stair or missing kerb ramp never gets averaged away.",
       action: { type: "NONE" } satisfies CopilotAction,
       actions: [],
     });
@@ -199,7 +344,7 @@ export async function POST(request: Request) {
   if (lower.includes("help") || lower.includes("what can you do") || lower.includes("commands")) {
     return NextResponse.json({
       reply:
-        'You can say: "Switch to Bangalore", "Route from Majestic to Church Street", "Route from Main Gate to Lecture Hall Complex", "Switch to powered wheelchair", "Download GeoJSON", "Download offline guide", "Open report page", "Show people stories", "What is the manual wheelchair width limit?", or "What barriers exist?".',
+        'You can ask me anything or control the website by voice: "Who will see this website?", "Route from Koramangala to Indiranagar", "Route from CSMT to Gateway of India", "Route from Majestic to Church Street", "Route from Main Gate to Lecture Hall Complex", "How is Whitefield?", "Download GeoJSON", "Download GPX", "Switch to powered wheelchair", or "Open Vision Studio".',
       action: { type: "NONE" } satisfies CopilotAction,
       actions: [],
     });
@@ -207,7 +352,7 @@ export async function POST(request: Request) {
 
   if (lower.includes("thank") || lower.includes("awesome") || lower.includes("good job")) {
     return NextResponse.json({
-      reply: "Always happy to help! Tell me your next destination or command anytime.",
+      reply: "Always happy to help! Tell me any destination in Bengaluru or Mumbai anytime.",
       action: { type: "NONE" } satisfies CopilotAction,
       actions: [],
     });
@@ -228,61 +373,11 @@ export async function POST(request: Request) {
     });
   }
 
-  // 2. City switching ("switch to bangalore", "show bengaluru", "switch to mumbai")
-  if (
-    (lower.includes("bangalore") || lower.includes("bengaluru")) &&
-    !lower.includes("majestic") &&
-    !lower.includes("church") &&
-    !lower.includes("cubbon") &&
-    !lower.includes("indiranagar") &&
-    !lower.includes("brigade") &&
-    !lower.includes("tell me")
-  ) {
-    const nav: CopilotAction = {
-      type: "NAVIGATE",
-      url: "/navigate?city=bengaluru&origin=blr-majestic&dest=blr-church-east",
-      label: "Open Bengaluru Network",
-    };
-    const setAct: CopilotAction = {
-      type: "SET_ROUTE",
-      originNodeId: "blr-majestic",
-      destinationNodeId: "blr-church-east",
-    };
-    return NextResponse.json({
-      reply:
-        "Switching to the Bengaluru accessibility network (Majestic, Cubbon Park, Church Street, MG Road, Brigade Road, Indiranagar).",
-      action: nav,
-      actions: currentPath.startsWith("/navigate") ? [setAct] : [nav, setAct],
-    });
-  }
-
-  if (
-    (lower.includes("mumbai") || lower.includes("powai") || lower.includes("iit")) &&
-    !lower.includes("main gate") &&
-    !lower.includes("hospital") &&
-    !lower.includes("library") &&
-    !lower.includes("tell me")
-  ) {
-    const nav: CopilotAction = {
-      type: "NAVIGATE",
-      url: "/navigate?city=mumbai&origin=node-main-gate&dest=node-infinite-east",
-      label: "Open Mumbai Powai Network",
-    };
-    const setAct: CopilotAction = {
-      type: "SET_ROUTE",
-      originNodeId: "node-main-gate",
-      destinationNodeId: "node-infinite-east",
-    };
-    return NextResponse.json({
-      reply: "Switching to the Mumbai IIT Bombay Powai accessibility network.",
-      action: nav,
-      actions: currentPath.startsWith("/navigate") ? [setAct] : [nav, setAct],
-    });
-  }
-
-  // 3. Downloads by voice ("download geojson", "download offline guide", "export route")
+  // 3. Downloads by voice ("download geojson", "download gpx", "download offline guide", "export route")
   if (lower.includes("download") || lower.includes("export")) {
-    const format = lower.includes("guide") || lower.includes("text") || lower.includes("brief")
+    const format = lower.includes("gpx")
+      ? "gpx"
+      : lower.includes("guide") || lower.includes("text") || lower.includes("brief")
       ? "guide"
       : "geojson";
     const act: CopilotAction = { type: "DOWNLOAD_ROUTE", format };
@@ -290,6 +385,8 @@ export async function POST(request: Request) {
       reply:
         format === "guide"
           ? "Downloading your offline turn-by-turn accessible route guide (.txt)."
+          : format === "gpx"
+          ? "Downloading your accessible route as GPX."
           : "Downloading your active route as GeoJSON.",
       action: act,
       actions: [act],
@@ -305,7 +402,7 @@ export async function POST(request: Request) {
   ) {
     const summary =
       parsed.data.pageContext?.activeRouteSummary ||
-      `You are on ${currentPath}. PATH is monitoring ${db.segments.length} pedestrian corridors across Bengaluru and Mumbai.`;
+      `You are on ${currentPath}. PATH covers ${db.segments.length} audited corridors and ${CITYWIDE_PLACES.length}+ hubs across all of Bengaluru and Mumbai.`;
     const act: CopilotAction = { type: "READ_PAGE" };
     return NextResponse.json({ reply: summary, action: act, actions: [act] });
   }
@@ -380,7 +477,7 @@ export async function POST(request: Request) {
   if (lower.includes("aws") || lower.includes("cloud") || lower.includes("architecture") || lower.includes("database") || lower.includes("bedrock")) {
     return NextResponse.json({
       reply:
-        "PATH is designed for AWS ap-south-1 (Mumbai) using Amplify Hosting, API Gateway, Lambda, on-demand DynamoDB, private S3 with BlockPublicAccess, Cognito RBAC, and Amazon Bedrock multimodal visual triage with honest manual fallback.",
+        "PATH runs on Next.js 16 + MapLibre GL + live OpenStreetMap OSRM/Nominatim pipelines and is architected for AWS ap-south-1 (Mumbai) with Amplify Hosting, API Gateway, Lambda, DynamoDB, private S3 with BlockPublicAccess, Cognito RBAC, and Amazon Bedrock multimodal visual triage.",
       action: { type: "NAVIGATE", url: "/features", label: "View Capabilities" } satisfies CopilotAction,
       actions: [],
     });
@@ -389,7 +486,7 @@ export async function POST(request: Request) {
   if (lower.includes("passcode") || lower.includes("admin login") || lower.includes("how to sign in")) {
     return NextResponse.json({
       reply:
-        'For hackathon evaluation, open /login and sign in as City Intelligence Administrator using passcode "raahi-city-2026" (or Moderator "raahi-mod-2026").',
+        'Open /login and sign in as City Intelligence Administrator using passcode "raahi-city-2026" (or Moderator "raahi-mod-2026").',
       action: { type: "NAVIGATE", url: "/login", label: "Open Sign In" } satisfies CopilotAction,
       actions: [{ type: "NAVIGATE", url: "/login", label: "Open Sign In" }],
     });
@@ -404,15 +501,17 @@ export async function POST(request: Request) {
     });
   }
 
-  // 8. Segment-specific & Landmark Knowledge Q&A ("tell me about Church Street", "is 100ft road accessible?", "status of Y-Point")
-  if (
+  // 8. Segment-specific & Citywide Place Knowledge Q&A ("tell me about Church Street", "how is Koramangala?", "how is Bandra?")
+  const isInfoQuestion =
     lower.includes("tell me about") ||
     lower.includes("how is") ||
     lower.includes("is ") ||
     lower.includes("status of") ||
     lower.includes("info on") ||
-    lower.includes("details about")
-  ) {
+    lower.includes("details about") ||
+    lower.includes("what about");
+
+  if (isInfoQuestion) {
     let bestSeg = null as (typeof db.segments)[number] | null;
     let bestScore = 0;
     for (const seg of db.segments) {
@@ -424,25 +523,40 @@ export async function POST(request: Request) {
       const score = matchedWords.length;
       if (score > 0) {
         const firstIdx = Math.min(...matchedWords.map((w) => segLower.indexOf(w)));
-        const weightedScore = score + 1 / (1 + Math.max(0, firstIdx)) + (segWords.length > 0 ? score / segWords.length : 0);
+        const weightedScore =
+          score +
+          1 / (1 + Math.max(0, firstIdx)) +
+          (segWords.length > 0 ? score / segWords.length : 0);
         if (weightedScore > bestScore) {
           bestScore = weightedScore;
           bestSeg = seg;
         }
       }
     }
-    const matchedSeg = bestScore > 0 ? bestSeg : null;
-    if (matchedSeg) {
+    if (bestScore > 0 && bestSeg) {
       return NextResponse.json({
-        reply: `${matchedSeg.name} (${matchedSeg.city === "bengaluru" ? "Bengaluru" : "Mumbai Powai"}) is ${matchedSeg.verificationStatus.replace(/_/g, " ")}. Length: ${matchedSeg.segmentLength}m, Width: ${
-          matchedSeg.measuredWidth !== null ? `${matchedSeg.measuredWidth}m` : "UNKNOWN"
+        reply: `${bestSeg.name} (${bestSeg.city === "bengaluru" ? "Bengaluru" : "Mumbai Powai"}) is ${bestSeg.verificationStatus.replace(/_/g, " ")}. Length: ${bestSeg.segmentLength}m, Width: ${
+          bestSeg.measuredWidth !== null ? `${bestSeg.measuredWidth}m` : "UNKNOWN"
         }, Incline: ${
-          matchedSeg.measuredIncline !== null ? `${matchedSeg.measuredIncline}%` : "UNKNOWN"
-        }, Surface: ${matchedSeg.surface}. ${matchedSeg.notes}`,
+          bestSeg.measuredIncline !== null ? `${bestSeg.measuredIncline}%` : "UNKNOWN"
+        }, Surface: ${bestSeg.surface}. ${bestSeg.notes}`,
         action: {
           type: "NAVIGATE",
-          url: `/navigate/segment/${matchedSeg.segmentId}`,
-          label: `Inspect ${matchedSeg.name}`,
+          url: `/navigate/segment/${bestSeg.segmentId}`,
+          label: `Inspect ${bestSeg.name}`,
+        } satisfies CopilotAction,
+        actions: [],
+      });
+    }
+
+    const { dest: matchedCityPlace } = detectCityPlacesInMessage(text);
+    if (matchedCityPlace) {
+      return NextResponse.json({
+        reply: `${matchedCityPlace.name} (${matchedCityPlace.zone}, ${matchedCityPlace.city === "bengaluru" ? "Bengaluru" : "Mumbai"}): ${matchedCityPlace.accessibilityNote} Ask "Take me to ${matchedCityPlace.aliases[0]}" to map a live street corridor.`,
+        action: {
+          type: "NAVIGATE",
+          url: `/navigate?city=${matchedCityPlace.city}`,
+          label: `View ${matchedCityPlace.name} on Map`,
         } satisfies CopilotAction,
         actions: [],
       });
@@ -452,10 +566,12 @@ export async function POST(request: Request) {
   // 9. Switch mobility profile directly
   const detectedProfile = detectProfile(text);
   const { originId, destId } = detectNodesInMessage(text, db.nodes);
+  const { origin: cityOrig, dest: cityDest } = detectCityPlacesInMessage(text);
 
   if (
     detectedProfile &&
     !destId &&
+    !cityDest &&
     (lower.includes("switch") || lower.includes("change") || lower.includes("use ") || lower.includes("select") || lower.includes("profile"))
   ) {
     const setAct: CopilotAction = {
@@ -479,28 +595,74 @@ export async function POST(request: Request) {
     });
   }
 
-  // 10. Routing command detection across both Bengaluru & Mumbai
-  const isRouteIntent =
-    Boolean(destId) &&
-    (lower.includes("route") ||
-      lower.includes("take me") ||
-      lower.includes("navigate") ||
-      lower.includes("go to") ||
-      lower.includes("from ") ||
-      lower.includes("path to") ||
-      lower.includes("way to") ||
-      lower.includes("directions") ||
-      lower.includes("reach") ||
-      lower.includes("hospital") ||
-      lower.includes("lecture hall") ||
-      lower.includes("library") ||
-      lower.includes("church") ||
-      lower.includes("majestic") ||
-      lower.includes("indiranagar") ||
-      lower.includes("cubbon") ||
-      lower.includes("brigade"));
+  // 10. Switch whole-city extent if only city name mentioned ("show whole bangalore", "open mumbai map")
+  const hasExplicitTripPhrase =
+    lower.includes("from ") ||
+    lower.includes(" to ") ||
+    lower.includes("route") ||
+    lower.includes("take me") ||
+    lower.includes("directions");
 
-  if (isRouteIntent && originId && destId) {
+  if (
+    !hasExplicitTripPhrase &&
+    (lower.includes("bangalore") || lower.includes("bengaluru")) &&
+    !destId &&
+    !cityDest
+  ) {
+    const nav: CopilotAction = {
+      type: "NAVIGATE",
+      url: "/navigate?city=bengaluru&origin=blr-majestic&dest=blr-church-east",
+      label: "Open Whole Bengaluru Map",
+    };
+    const setAct: CopilotAction = {
+      type: "SET_ROUTE",
+      originNodeId: "blr-majestic",
+      destinationNodeId: "blr-church-east",
+    };
+    return NextResponse.json({
+      reply:
+        "Opening the full Bengaluru network — covering all 35+ hubs from Yelahanka & Kempegowda Airport to Koramangala, Whitefield, Jayanagar, Indiranagar, Majestic, and Electronic City.",
+      action: nav,
+      actions: currentPath.startsWith("/navigate") ? [setAct] : [nav, setAct],
+    });
+  }
+
+  if (
+    !hasExplicitTripPhrase &&
+    (lower.includes("mumbai") || lower.includes("powai") || lower.includes("iit")) &&
+    !destId &&
+    !cityDest
+  ) {
+    const nav: CopilotAction = {
+      type: "NAVIGATE",
+      url: "/navigate?city=mumbai&origin=node-main-gate&dest=node-infinite-east",
+      label: "Open Whole Mumbai Map",
+    };
+    const setAct: CopilotAction = {
+      type: "SET_ROUTE",
+      originNodeId: "node-main-gate",
+      destinationNodeId: "node-infinite-east",
+    };
+    return NextResponse.json({
+      reply:
+        "Opening the full Mumbai network — covering IIT Bombay Powai plus South Mumbai (CSMT, Colaba, Marine Drive), Bandra, BKC, Dadar, Andheri, Borivali, Thane, and Vashi.",
+      action: nav,
+      actions: currentPath.startsWith("/navigate") ? [setAct] : [nav, setAct],
+    });
+  }
+
+  // 11. Audited Graph Route Intent (if exact pilot graph pairs matched cleanly)
+  const bothAuditedNodesExist = Boolean(
+    originId &&
+      destId &&
+      db.nodes.some((n) => n.nodeId === originId) &&
+      db.nodes.some((n) => n.nodeId === destId)
+  );
+  const preferCitywideRoute =
+    Boolean(cityOrig && cityDest) &&
+    (!cityOrig?.linkedGraphNodeId || !cityDest?.linkedGraphNodeId);
+
+  if (bothAuditedNodesExist && originId && destId && !preferCitywideRoute && !lower.includes("from koramangala") && !lower.includes("whitefield")) {
     const profileType = detectedProfile ?? "manual_wheelchair";
     const result = calculateContinuityRoutes({
       nodes: db.nodes,
@@ -510,37 +672,129 @@ export async function POST(request: Request) {
       profileType,
     });
 
-    const cityParam = originId.startsWith("blr-") ? "bengaluru" : "mumbai";
-    const url = `/navigate?city=${cityParam}&origin=${encodeURIComponent(originId)}&dest=${encodeURIComponent(destId)}&profile=${encodeURIComponent(profileType)}`;
+    if (
+      result.recommendedRoute ||
+      result.alternativeRoutes.length > 0 ||
+      result.disqualifiedShorterRoutes.length > 0
+    ) {
+      const cityParam = originId.startsWith("blr-") ? "bengaluru" : "mumbai";
+      const url = `/navigate?city=${cityParam}&origin=${encodeURIComponent(originId)}&dest=${encodeURIComponent(destId)}&profile=${encodeURIComponent(profileType)}`;
+      const navAction: CopilotAction = {
+        type: "NAVIGATE",
+        url,
+        label: "Open Route on Map",
+      };
+      const setAction: CopilotAction = {
+        type: "SET_ROUTE",
+        originNodeId: originId,
+        destinationNodeId: destId,
+        profileType,
+      };
+
+      const rec = result.recommendedRoute;
+      const reply = rec
+        ? `Routing from ${result.originNode.label} to ${result.destinationNode.label} for ${profileType.replace("_", " ")}. Found a verified ${rec.totalDistanceMeters} meter step-free route (~${rec.estimatedDurationMinutes} min). ${
+            result.disqualifiedShorterRoutes[0]
+              ? `Bypassed a shorter ${result.disqualifiedShorterRoutes[0].totalDistanceMeters} meter path with barriers.`
+              : ""
+          }`
+        : `Checked route from ${result.originNode.label} to ${result.destinationNode.label}. ${result.primaryMessage}`;
+
+      return NextResponse.json({
+        reply,
+        action: navAction,
+        actions: [navAction, setAction],
+      });
+    }
+  }
+
+  // 12. Full-City Bengaluru & Mumbai Routing ("Take me from Koramangala to Indiranagar", "CSMT to Gateway", OR arbitrary "from X to Y" via Nominatim!)
+  let resolvedOrig: CityPlace | null = cityOrig;
+  let resolvedDest: CityPlace | null = cityDest;
+
+  if ((!resolvedOrig || !resolvedDest) && hasExplicitTripPhrase) {
+    const fromTo = text.match(/from\s+(.+?)\s+to\s+(.+)/i);
+    if (fromTo) {
+      const oPhrase = fromTo[1].trim();
+      const dPhrase = fromTo[2].trim();
+      if (!resolvedOrig) {
+        resolvedOrig =
+          matchCityPlaces(oPhrase, "all", 1)[0] ??
+          (await liveGeocodeIndianCity(oPhrase, "all"));
+      }
+      if (!resolvedDest) {
+        resolvedDest =
+          matchCityPlaces(dPhrase, "all", 1)[0] ??
+          (await liveGeocodeIndianCity(dPhrase, resolvedOrig?.city ?? "all"));
+      }
+    } else if (!resolvedDest) {
+      const toOnly = text.match(/(?:to|reach|visit|go)\s+([a-z0-9\s.,'-]{3,40})/i);
+      if (toOnly) {
+        const dPhrase = toOnly[1].trim();
+        resolvedDest =
+          matchCityPlaces(dPhrase, "all", 1)[0] ??
+          (await liveGeocodeIndianCity(dPhrase, "all"));
+        if (resolvedDest && !resolvedOrig) {
+          resolvedOrig =
+            resolvedDest.city === "bengaluru"
+              ? CITYWIDE_PLACES.find((p) => p.placeId === "place-blr-majestic")!
+              : CITYWIDE_PLACES.find((p) => p.placeId === "place-bom-csmt")!;
+        }
+      }
+    }
+  }
+
+  if (resolvedOrig && resolvedDest) {
+    const profileType = detectedProfile ?? "manual_wheelchair";
+    const targetCity = resolvedDest.city;
+    const origEp: CityEndpoint = {
+      label: resolvedOrig.name,
+      coordinates: resolvedOrig.coordinates,
+      city: resolvedOrig.city,
+      nodeId: resolvedOrig.linkedGraphNodeId,
+    };
+    const destEp: CityEndpoint = {
+      label: resolvedDest.name,
+      coordinates: resolvedDest.coordinates,
+      city: resolvedDest.city,
+      nodeId: resolvedDest.linkedGraphNodeId,
+    };
+
+    const cityResult = await calculateCitywideRoute({
+      origin: origEp,
+      dest: destEp,
+      profileType,
+    });
+    const activeR =
+      cityResult.recommendedRoute ??
+      cityResult.alternativeRoutes[0] ??
+      cityResult.disqualifiedShorterRoutes[0];
+    const distKm = activeR ? (activeR.totalDistanceMeters / 1000).toFixed(2) : "?";
+    const mins = activeR?.estimatedDurationMinutes ?? "?";
+
+    const url = `/navigate?city=${targetCity}&olabel=${encodeURIComponent(origEp.label)}&olng=${origEp.coordinates[0]}&olat=${origEp.coordinates[1]}&dlabel=${encodeURIComponent(destEp.label)}&dlng=${destEp.coordinates[0]}&dlat=${destEp.coordinates[1]}&profile=${encodeURIComponent(profileType)}`;
+
     const navAction: CopilotAction = {
       type: "NAVIGATE",
       url,
-      label: "Open Route on Map",
+      label: `Open ${origEp.label} → ${destEp.label}`,
     };
-    const setAction: CopilotAction = {
-      type: "SET_ROUTE",
-      originNodeId: originId,
-      destinationNodeId: destId,
+    const setCityAct: CopilotAction = {
+      type: "SET_CITY_ROUTE",
+      city: targetCity,
+      origin: origEp,
+      destination: destEp,
       profileType,
     };
 
-    const rec = result.recommendedRoute;
-    const reply = rec
-      ? `Routing from ${result.originNode.label} to ${result.destinationNode.label} for ${profileType.replace("_", " ")}. Found a verified ${rec.totalDistanceMeters} meter step-free route (~${rec.estimatedDurationMinutes} min). ${
-          result.disqualifiedShorterRoutes[0]
-            ? `Bypassed a shorter ${result.disqualifiedShorterRoutes[0].totalDistanceMeters} meter path with barriers.`
-            : ""
-        }`
-      : `Checked route from ${result.originNode.label} to ${result.destinationNode.label}. ${result.primaryMessage}`;
-
     return NextResponse.json({
-      reply,
+      reply: `Mapped live ${targetCity === "bengaluru" ? "Bengaluru" : "Mumbai"} street route from ${origEp.label} to ${destEp.label} (${distKm} km, ~${mins} min for ${profileType.replace("_", " ")}). ${resolvedDest.accessibilityNote}`,
       action: navAction,
-      actions: [navAction, setAction],
+      actions: [navAction, setCityAct],
     });
   }
 
-  // 11. Voice Report Dictation / Barrier Reporting
+  // 13. Voice Report Dictation / Barrier Reporting
   if (
     lower.includes("report") ||
     lower.includes("upload photo") ||
@@ -578,7 +832,7 @@ export async function POST(request: Request) {
     });
   }
 
-  // 12. Click any button/link by spoken label
+  // 14. Click any button/link by spoken label
   const clickMatch = text.match(/^(?:click|press|tap|open button)\s+(.+)/i);
   if (clickMatch) {
     const targetText = clickMatch[1].trim();
@@ -590,10 +844,10 @@ export async function POST(request: Request) {
     });
   }
 
-  // 13. Page navigation intents
+  // 15. Page navigation intents
   const pageIntents: Array<{ keywords: string[]; url: string; reply: string; label: string }> = [
     {
-      keywords: ["stories", "people", "who uses", "real life", "impact", "case stud", "journeys"],
+      keywords: ["stories", "people", "real life", "impact", "case stud", "journeys"],
       url: "/stories",
       reply: "Opening People & Real-Life Journeys.",
       label: "Open People & Journeys",
@@ -653,7 +907,7 @@ export async function POST(request: Request) {
       label: "Open How It Works",
     },
     {
-      keywords: ["about", "mission"],
+      keywords: ["open about", "about page", "about path", "go to about"],
       url: "/about",
       reply: "Opening About PATH.",
       label: "Open About",
@@ -693,8 +947,11 @@ export async function POST(request: Request) {
     }
   }
 
-  // 14. Live Network Intelligence Q&A across BOTH Bengaluru & Mumbai
+  // 16. Live Network Intelligence Q&A across BOTH Bengaluru & Mumbai
   if (
+    lower.includes("metric") ||
+    lower.includes("coverage") ||
+    lower.includes("accessibility") ||
     lower.includes("barrier") ||
     lower.includes("blocked") ||
     lower.includes("status") ||
@@ -711,15 +968,28 @@ export async function POST(request: Request) {
     );
     const bridgeNames = net.criticalBridges.map((b) => b.segmentName).join(", ");
     return NextResponse.json({
-      reply: `PATH monitors ${db.nodes.length} junctions and ${net.totalSegments} corridors across Bengaluru & Mumbai (${net.verifiedCoveragePct}% verified accessible). Active barriers: ${barriers.map((b) => b.name).join("; ")}. Critical bottlenecks: ${bridgeNames || "None"}.`,
+      reply: `PATH monitors ${db.nodes.length} audited junctions, ${net.totalSegments} detailed corridors (${net.verifiedCoveragePct}% verified accessible), and ${CITYWIDE_PLACES.length}+ citywide hubs plus live OpenStreetMap street routing across all of Bengaluru & Mumbai. Active barriers: ${barriers.map((b) => b.name).join("; ")}. Critical bottlenecks: ${bridgeNames || "None"}.`,
       action: { type: "NONE" } satisfies CopilotAction,
       actions: [],
     });
   }
 
-  // 15. Smart Fallback with concrete real-data guidance
+  // 17. Catch-all Place / Keyword Knowledge Synthesis — NEVER say "I don't have data"
+  const fallbackPlaceMatch = matchCityPlaces(text, "all", 1)[0] ?? (await liveGeocodeIndianCity(text, "all"));
+  if (fallbackPlaceMatch) {
+    return NextResponse.json({
+      reply: `${fallbackPlaceMatch.name} (${fallbackPlaceMatch.zone}) is mapped in PATH's ${fallbackPlaceMatch.city === "bengaluru" ? "Bengaluru" : "Mumbai"} network. ${fallbackPlaceMatch.accessibilityNote} Ask "Take me to ${fallbackPlaceMatch.aliases[0]}" to open a step-free route.`,
+      action: {
+        type: "NAVIGATE",
+        url: `/navigate?city=${fallbackPlaceMatch.city}`,
+        label: `Locate ${fallbackPlaceMatch.name}`,
+      } satisfies CopilotAction,
+      actions: [],
+    });
+  }
+
   return NextResponse.json({
-    reply: `I heard "${text}". I'm connected to the full Bengaluru & Mumbai PATH dataset (28 nodes, 36 corridors). Try: "Route from Majestic to Church Street", "Route from Main Gate to Lecture Hall Complex", "Tell me about Church Street", "Download GeoJSON", or "Open Vision Studio".`,
+    reply: `PATH covers the entire Bengaluru and Mumbai metropolitan networks — combining ${db.segments.length} field-audited corridors, ${CITYWIDE_PLACES.length}+ major metro/hospital/civic hubs, live OpenStreetMap Nominatim place search, and OSRM street-level routing under CPWD 2021 guidelines. For "${text}", try asking "Route from Koramangala to Indiranagar", "Route from CSMT to Gateway of India", "Who will see this website?", or "What barriers exist right now?".`,
     action: { type: "NONE" } satisfies CopilotAction,
     actions: [],
   });

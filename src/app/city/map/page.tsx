@@ -1,7 +1,7 @@
 import { RaahiHeader } from "@/components/RaahiHeader";
 import { RaahiFooter } from "@/components/RaahiFooter";
 import { CityNav } from "@/components/CityNav";
-import { PilotMap } from "@/components/PilotMap";
+import { CityMapClient } from "@/components/CityMapClient";
 import { requireAdminPage } from "@/lib/security/page-guard";
 import { readDb } from "@/lib/storage/repository";
 
@@ -19,14 +19,10 @@ export default async function CityMapPage() {
         <div className="space-y-1">
           <p className="label-caps text-[#0D7377]">MODULE A · ACCESSIBILITY MAP</p>
           <h1 className="text-3xl font-light tracking-tight">
-            Pilot Pedestrian Graph & Barrier States
+            Bengaluru & Mumbai Pedestrian Graph & Barrier States
           </h1>
         </div>
-        <PilotMap
-          nodes={db.nodes}
-          segments={db.segments}
-          heightClass="h-[580px]"
-        />
+        <CityMapClient nodes={db.nodes} segments={db.segments} />
       </main>
       <RaahiFooter />
     </div>

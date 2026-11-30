@@ -405,6 +405,8 @@ export const StructuredMeasurementSchema = z.object({
 
 export const CreateReportRequestSchema = z.object({
   segmentId: z.string().min(2).max(80),
+  customSegmentName: z.string().trim().min(2).max(160).optional(),
+  city: z.enum(["mumbai", "bengaluru"]).optional(),
   category: z.enum(BARRIER_CATEGORIES),
   description: z.string().trim().min(5).max(1000),
   location: z.tuple([z.number().min(-180).max(180), z.number().min(-90).max(90)]),
