@@ -16,6 +16,7 @@ import {
 import { RaahiHeader } from "@/components/RaahiHeader";
 import { RaahiFooter } from "@/components/RaahiFooter";
 import { PilotMap } from "@/components/PilotMap";
+import { PathLogo } from "@/components/PathLogo";
 import { SegmentStatusBadge } from "@/components/StatusBadge";
 import type {
   EvaluatedRoute,
@@ -322,8 +323,9 @@ export default function NavigatePage() {
         <div className="grid lg:grid-cols-12 gap-8 items-end border-b border-[#DDDAD1] pb-8">
           <div className="lg:col-span-7 space-y-3">
             <div className="flex items-center gap-3">
-              <span className="label-caps text-[#0D7377]">PATH NAVIGATE</span>
-              <span className="w-6 h-px bg-[#DDDAD1]" aria-hidden="true" />
+              <PathLogo size={20} variant="dark" markOnly />
+              <span className="label-caps text-[#027E90]">PATH NAVIGATE</span>
+              <span className="w-6 h-px bg-[#E9AE58]" aria-hidden="true" />
               <span className="label-caps text-[#5A626A]">
                 JOURNEY CONTINUITY ENGINE
               </span>

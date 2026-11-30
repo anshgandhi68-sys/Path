@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { LogOut } from "lucide-react";
+import { PathLogo } from "@/components/PathLogo";
 
 const CITY_LINKS = [
   { href: "/city", label: "Overview" },
@@ -27,7 +28,10 @@ export function CityNav({ displayName }: { displayName: string }) {
     <div className="bg-[#0E1621] text-[#F6F5F1] border-b border-white/10">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3 flex flex-wrap items-center justify-between gap-4">
         <div className="flex flex-wrap items-center gap-5">
-          <span className="label-caps text-[#45B7BF]">PATH CITY INTELLIGENCE</span>
+          <span className="inline-flex items-center gap-2 label-caps text-[#E9AE58]">
+            <PathLogo size={20} variant="light" markOnly />
+            <span>CITY INTELLIGENCE</span>
+          </span>
           <nav aria-label="City Intelligence navigation" className="flex flex-wrap gap-4">
             {CITY_LINKS.map((item) => {
               const active = pathname === item.href;

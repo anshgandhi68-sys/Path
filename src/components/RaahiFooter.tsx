@@ -21,8 +21,11 @@ export function RaahiFooter() {
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16 lg:py-20">
         <div className="grid lg:grid-cols-12 gap-12 items-start">
           <div className="lg:col-span-5 space-y-5">
-            <PathLogo size={30} variant="dark" />
-            <p className="label-caps text-[#0D7377]">05 — CONTINUITY NETWORK</p>
+            <PathLogo size={36} variant="dark" />
+            <div className="flex items-center gap-3 pt-1">
+              <span className="w-6 h-px bg-[#E9AE58]" aria-hidden="true" />
+              <p className="label-caps text-[#027E90]">05 — CONTINUITY NETWORK</p>
+            </div>
             <h2 className="text-3xl sm:text-4xl font-light tracking-tight leading-tight">
               Every journey should be possible.
             </h2>

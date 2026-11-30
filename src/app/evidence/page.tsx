@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { RaahiHeader } from "@/components/RaahiHeader";
 import { RaahiFooter } from "@/components/RaahiFooter";
+import { PathLogo } from "@/components/PathLogo";
 import { readDb } from "@/lib/storage/repository";
 import { EvidenceStatusBadge } from "@/components/StatusBadge";
 
@@ -27,9 +28,12 @@ export default function EvidenceDirectoryPage() {
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-12 space-y-10">
         <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[#DDDAD1] pb-6">
           <div className="space-y-2">
-            <p className="label-caps text-[#0D7377]">
-              PATH VISION · STREET EVIDENCE GALLERY
-            </p>
+            <div className="flex items-center gap-2.5">
+              <PathLogo size={20} variant="dark" markOnly />
+              <span className="label-caps text-[#027E90]">
+                PATH VISION · STREET EVIDENCE GALLERY
+              </span>
+            </div>
             <h1 className="text-4xl font-light tracking-tight">
               Field photographs & barrier submissions.
             </h1>

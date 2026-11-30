@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { RaahiHeader } from "@/components/RaahiHeader";
 import { RaahiFooter } from "@/components/RaahiFooter";
+import { PathLogo } from "@/components/PathLogo";
 
 const CAPABILITIES_BAR = [
   "MANUAL WHEELCHAIR",
@@ -135,13 +136,14 @@ export default function HomePage() {
 
         <RaahiHeader transparent />
 
-        <div className="relative z-20 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 pt-32 pb-10 mt-auto">
+        <div className="relative z-20 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 pt-36 pb-12 mt-auto">
           <div className="grid lg:grid-cols-12 gap-10 items-end">
             <div className="lg:col-span-7">
-              <div className="flex items-center gap-3 mb-5">
-                <span className="w-8 h-px bg-[#45B7BF]" aria-hidden="true" />
-                <span className="label-caps text-[#D1D7DD]">
-                  PATH · THE JOURNEY CONTINUITY ENGINE
+              <div className="flex items-center gap-3 mb-6">
+                <PathLogo size={22} variant="light" markOnly />
+                <span className="w-8 h-px bg-[#E9AE58]" aria-hidden="true" />
+                <span className="label-caps text-[#E6ECEB]">
+                  THE JOURNEY CONTINUITY ENGINE
                 </span>
               </div>
 
@@ -156,7 +158,7 @@ export default function HomePage() {
             </div>
 
             <div className="lg:col-span-5 lg:pb-3 space-y-6">
-              <p className="text-[15px] sm:text-base font-normal text-white/85 leading-relaxed max-w-md">
+              <p className="text-[15px] sm:text-base font-normal text-white/85 leading-[1.65] max-w-md">
                 A destination is not accessible when the footpath to reach it
                 breaks. PATH models connected pedestrian geometry so one
                 unavoidable barrier never gets averaged away.
@@ -165,7 +167,7 @@ export default function HomePage() {
               <div className="flex flex-wrap items-center gap-4">
                 <Link
                   href="/navigate"
-                  className="group inline-flex items-center gap-3 rounded-full bg-[#F6F5F1] text-[#0E1621] px-6 py-3.5 text-[12px] font-medium uppercase tracking-[0.12em] hover:bg-white transition-colors"
+                  className="group inline-flex items-center gap-3 rounded-full bg-[#F6F5F1] text-[#0E1621] px-6 py-3.5 text-[12px] font-medium uppercase tracking-[0.12em] hover:bg-[#E9AE58] hover:text-[#0E1621] transition-colors"
                 >
                   <span>Start Navigation</span>
                   <ArrowRight
@@ -283,7 +285,7 @@ export default function HomePage() {
                   HARD BARRIER TOLERANCE
                 </span>
                 <span
-                  className="w-2 h-2 rounded-full bg-[#0D7377]"
+                  className="w-2.5 h-2.5 rounded-full bg-[#E9AE58]"
                   aria-hidden="true"
                 />
               </div>
@@ -300,8 +302,8 @@ export default function HomePage() {
           <div className="lg:col-span-7 space-y-10">
             <div className="space-y-6">
               <div className="flex items-center gap-3">
-                <span className="label-caps text-[#0D7377]">01</span>
-                <span className="w-6 h-px bg-[#DDDAD1]" aria-hidden="true" />
+                <span className="label-caps text-[#027E90]">01</span>
+                <span className="w-6 h-px bg-[#E9AE58]" aria-hidden="true" />
                 <span className="label-caps text-[#5A626A]">
                   THE CONTINUITY ENGINE
                 </span>

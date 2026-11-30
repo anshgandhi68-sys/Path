@@ -6,7 +6,8 @@ export const metadata: Metadata = {
   description:
     "Accessibility intelligence and adaptive pedestrian navigation for Indian cities. Every journey should be possible.",
   icons: {
-    icon: "/logo.svg",
+    icon: "/brand/path-mark.png",
+    apple: "/brand/path-mark.png",
   },
 };
 

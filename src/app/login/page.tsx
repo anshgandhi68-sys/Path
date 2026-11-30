@@ -42,8 +42,8 @@ function LoginFormInner() {
     <main className="flex-1 max-w-lg w-full mx-auto px-4 sm:px-6 py-16">
       <div className="bg-white border border-[#DDDAD1] p-8 space-y-6">
         <div className="space-y-3">
-          <PathLogo size={32} variant="dark" />
-          <div className="flex items-center gap-2 text-[#0D7377] pt-1">
+          <PathLogo size={38} variant="dark" />
+          <div className="flex items-center gap-2 text-[#027E90] pt-1">
             <Lock className="w-4 h-4" aria-hidden="true" />
             <span className="label-caps">SERVER-VERIFIED RBAC ACCESS</span>
           </div>

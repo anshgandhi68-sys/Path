@@ -7,6 +7,7 @@ import { CheckCircle2, Cpu, MapPin } from "lucide-react";
 import { RaahiHeader } from "@/components/RaahiHeader";
 import { RaahiFooter } from "@/components/RaahiFooter";
 import { PhotoDropPasteZone } from "@/components/PhotoDropPasteZone";
+import { PathLogo } from "@/components/PathLogo";
 import {
   BARRIER_CATEGORIES,
   type BarrierCategory,
@@ -154,8 +155,9 @@ function ReportFormInner() {
     <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-8">
       <div className="border-b border-[#DDDAD1] pb-6 space-y-2">
         <div className="flex items-center gap-3">
-          <span className="label-caps text-[#0D7377]">PATH VISION</span>
-          <span className="w-6 h-px bg-[#DDDAD1]" aria-hidden="true" />
+          <PathLogo size={20} variant="dark" markOnly />
+          <span className="label-caps text-[#027E90]">PATH VISION</span>
+          <span className="w-6 h-px bg-[#E9AE58]" aria-hidden="true" />
           <span className="label-caps text-[#5A626A]">
             LIVE STREET EVIDENCE & PHOTO REPORTING
           </span>

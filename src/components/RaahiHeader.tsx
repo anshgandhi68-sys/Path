@@ -27,13 +27,13 @@ export function RaahiHeader({ transparent = false }: { transparent?: boolean }) 
           : "sticky top-0 z-40 bg-[#F6F5F1]/95 backdrop-blur-sm border-b border-[#DDDAD1] text-[#0E1621]"
       }
     >
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-18 flex items-center justify-between gap-4">
         <Link
           href="/"
-          className="inline-flex items-center"
+          className="inline-flex items-center py-1"
           aria-label="PATH Home"
         >
-          <PathLogo size={28} variant={transparent ? "light" : "dark"} />
+          <PathLogo size={32} variant={transparent ? "light" : "dark"} />
         </Link>
 
         <nav
