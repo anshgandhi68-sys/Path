@@ -25,6 +25,9 @@ import { SegmentStatusBadge } from "@/components/StatusBadge";
 interface PilotMapProps {
   nodes: GraphNode[];
   segments: GraphSegment[];
+  cityLabel?: string;
+  mapCenter?: [number, number];
+  mapZoom?: number;
   originNodeId?: string;
   destinationNodeId?: string;
   recommendedRoute?: EvaluatedRoute | null;
@@ -42,15 +45,13 @@ function getBaseStyle(): maplibregl.StyleSpecification {
     version: 8,
     name: "PATH Architectural Street Basemap",
     sources: {
-      "carto-positron": {
+      "esri-streets": {
         type: "raster",
         tiles: [
-          "https://a.basemaps.cartocdn.com/light_all/{z}/{x}/{y}@2x.png",
-          "https://b.basemaps.cartocdn.com/light_all/{z}/{x}/{y}@2x.png",
-          "https://c.basemaps.cartocdn.com/light_all/{z}/{x}/{y}@2x.png",
+          "https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}",
         ],
         tileSize: 256,
-        attribution: "© OpenStreetMap contributors, © CARTO",
+        attribution: "Tiles © Esri & OpenStreetMap contributors",
       },
     },
     layers: [
@@ -60,13 +61,13 @@ function getBaseStyle(): maplibregl.StyleSpecification {
         paint: { "background-color": "#ECEAE3" },
       },
       {
-        id: "carto-tiles",
+        id: "street-tiles",
         type: "raster",
-        source: "carto-positron",
+        source: "esri-streets",
         paint: {
-          "raster-opacity": 0.94,
-          "raster-saturation": -0.2,
-          "raster-contrast": 0.04,
+          "raster-opacity": 0.92,
+          "raster-saturation": -0.35,
+          "raster-contrast": 0.05,
         },
       },
     ],
@@ -89,6 +90,9 @@ const LEGEND_ITEMS: Array<{
 export function PilotMap({
   nodes,
   segments,
+  cityLabel = "MUMBAI POWAI · BENGALURU CBD",
+  mapCenter,
+  mapZoom,
   originNodeId,
   destinationNodeId,
   recommendedRoute,
@@ -437,6 +441,16 @@ export function PilotMap({
     };
   }, [viewMode]);
 
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady || !mapCenter) return;
+    map.flyTo({
+      center: mapCenter,
+      zoom: mapZoom ?? 13.8,
+      duration: 600,
+    });
+  }, [mapReady, mapCenter, mapZoom]);
+
   // 2. Sync live graph data, route overlays, and landmark markers without rebuilding map
   useEffect(() => {
     const map = mapRef.current;
@@ -570,7 +584,7 @@ export function PilotMap({
       <div className="px-4 py-3 border-b border-[#DDDAD1] bg-[#F6F5F1] flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-3">
           <span className="label-caps text-[#0E1621]">
-            PATH PEDESTRIAN NETWORK · MUMBAI / POWAI
+            PATH PEDESTRIAN NETWORK · {cityLabel}
           </span>
           <span className="text-xs text-[#5A626A]">
             {visibleSegments.length} corridors · {nodes.length} junctions
@@ -750,7 +764,7 @@ export function PilotMap({
               ))}
             </div>
             <p className="text-[10px] text-[#5A626A]">
-              © OpenStreetMap contributors · © CARTO · Click any corridor to inspect or report.
+              Tiles © Esri & OpenStreetMap contributors · Click any corridor to inspect or report.
             </p>
           </div>
         </div>

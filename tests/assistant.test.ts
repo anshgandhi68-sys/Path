@@ -78,5 +78,10 @@ describe("PATH Voice & AI Copilot Controller", () => {
 
     const barrierRes = await ask("What barriers exist right now?");
     expect(barrierRes.reply).toContain("Main Gate Footbridge Staircase");
+
+    const blrRes = await ask("Take me from Majestic to Church Street");
+    expect(blrRes.action.type).toBe("NAVIGATE");
+    expect(blrRes.action.url).toContain("origin=blr-majestic");
+    expect(blrRes.action.url).toContain("dest=blr-church-east");
   });
 });

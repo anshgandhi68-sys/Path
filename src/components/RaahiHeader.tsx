@@ -8,12 +8,12 @@ import { PathLogo } from "@/components/PathLogo";
 
 const NAV_ITEMS = [
   { href: "/navigate", label: "Navigate" },
-  { href: "/stories", label: "People & Journeys" },
-  { href: "/vision", label: "Vision Studio" },
+  { href: "/stories", label: "Journeys" },
+  { href: "/vision", label: "Vision" },
   { href: "/evidence", label: "Evidence" },
   { href: "/report", label: "Report" },
   { href: "/features", label: "Features" },
-  { href: "/city", label: "City Intelligence" },
+  { href: "/city", label: "City" },
 ];
 
 export function RaahiHeader({ transparent = false }: { transparent?: boolean }) {
@@ -39,7 +39,7 @@ export function RaahiHeader({ transparent = false }: { transparent?: boolean }) 
 
         <nav
           aria-label="Primary navigation"
-          className="hidden lg:flex items-center gap-7"
+          className="hidden lg:flex items-center gap-5 xl:gap-7 whitespace-nowrap"
         >
           {NAV_ITEMS.map((item) => {
             const active =
@@ -49,7 +49,7 @@ export function RaahiHeader({ transparent = false }: { transparent?: boolean }) 
               <Link
                 key={item.href}
                 href={item.href}
-                className={`text-[12px] font-medium uppercase tracking-[0.12em] transition-colors ${
+                className={`text-[11px] xl:text-[12px] font-medium uppercase tracking-[0.11em] whitespace-nowrap transition-colors ${
                   transparent
                     ? active
                       ? "text-white"
@@ -65,20 +65,20 @@ export function RaahiHeader({ transparent = false }: { transparent?: boolean }) 
           })}
         </nav>
 
-        <div className="hidden lg:flex items-center gap-3">
+        <div className="hidden lg:flex items-center gap-3 whitespace-nowrap shrink-0">
           <Link
             href="/login"
-            className={`text-[11px] font-medium uppercase tracking-[0.12em] px-3 py-1.5 transition-colors ${
+            className={`text-[11px] font-medium uppercase tracking-[0.11em] px-2.5 py-1.5 whitespace-nowrap transition-colors ${
               transparent
                 ? "text-white/80 hover:text-white"
                 : "text-[#5A626A] hover:text-[#0E1621]"
             }`}
           >
-            Admin Sign In
+            Admin
           </Link>
           <Link
             href="/navigate"
-            className={`group inline-flex items-center gap-2 rounded-full px-5 py-2 text-[12px] font-medium uppercase tracking-[0.12em] transition-colors ${
+            className={`group inline-flex items-center gap-2 rounded-full px-4 xl:px-5 py-2 text-[11px] xl:text-[12px] font-medium uppercase tracking-[0.11em] whitespace-nowrap transition-colors ${
               transparent
                 ? "border border-white/30 bg-white/10 hover:bg-white hover:text-[#0E1621] text-white"
                 : "bg-[#0E1621] text-[#F6F5F1] hover:bg-[#0D7377]"

@@ -1,13 +1,15 @@
 "use client";
 
 import Link from "next/link";
-import { Suspense, useCallback, useEffect, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import {
   AlertTriangle,
   ArrowRight,
   CheckCircle2,
   Clock,
+  Download,
+  FileText,
   Info,
   Navigation,
   RefreshCw,
@@ -28,8 +30,12 @@ import type {
   RouteCalculationResponse,
 } from "@/lib/types/raahi";
 import { DEFAULT_PROFILES } from "@/lib/geospatial/profiles";
+import { CITY_BOUNDS } from "@/lib/geospatial/pilot-graph";
+
+type CityKey = "bengaluru" | "mumbai";
 
 const PRESET_SCENARIOS: Array<{
+  city: CityKey;
   title: string;
   origin: string;
   dest: string;
@@ -37,6 +43,39 @@ const PRESET_SCENARIOS: Array<{
   note: string;
 }> = [
   {
+    city: "bengaluru",
+    title: "Majestic → Church Street & MG Road Metro",
+    origin: "blr-majestic",
+    dest: "blr-church-east",
+    profile: "manual_wheelchair",
+    note: "Continuous step-free Namma Metro + Cubbon Park + TenderSURE tactile corridor.",
+  },
+  {
+    city: "bengaluru",
+    title: "Majestic → Brigade Rd (Bypass Flyover Stairs)",
+    origin: "blr-majestic",
+    dest: "blr-brigade",
+    profile: "powered_wheelchair",
+    note: "Disqualifies 18-step Richmond subway and routes via Cubbon & Church St.",
+  },
+  {
+    city: "bengaluru",
+    title: "MG Road Metro → Indiranagar 100ft Road",
+    origin: "blr-church-east",
+    dest: "blr-indiranagar-100ft",
+    profile: "manual_wheelchair",
+    note: "Bypasses 0.72m utility box & 100ft encroachment via Metro + 12th Main.",
+  },
+  {
+    city: "bengaluru",
+    title: "Cubbon Metro → Vidhana Soudha (Unknown Check)",
+    origin: "blr-cubbon-metro",
+    dest: "blr-vidhana",
+    profile: "manual_wheelchair",
+    note: "Flags unverified Queen's Circle crossing honestly instead of faking safety.",
+  },
+  {
+    city: "mumbai",
     title: "Main Gate → Lecture Hall Complex",
     origin: "node-main-gate",
     dest: "node-infinite-east",
@@ -44,6 +83,7 @@ const PRESET_SCENARIOS: Array<{
     note: "Bypasses 16-step footbridge via Y-Point step-free ramp.",
   },
   {
+    city: "mumbai",
     title: "Main Gate → Campus Hospital",
     origin: "node-main-gate",
     dest: "node-hospital",
@@ -51,27 +91,160 @@ const PRESET_SCENARIOS: Array<{
     note: "Continuous wide ramp corridor to emergency healthcare access.",
   },
   {
+    city: "mumbai",
     title: "Central Library → Powai Lakefront",
     origin: "node-library",
     dest: "node-powai-lake-path",
     profile: "manual_wheelchair",
     note: "Demonstrates explicit UNKNOWN segment warning & no false safety.",
   },
-  {
-    title: "Hostel 12 → Lakefront (Blocked Check)",
-    origin: "node-hostel-12",
-    dest: "node-powai-lake-path",
-    profile: "powered_wheelchair",
-    note: "Triggers 'No fully verified accessible route is currently available.'",
-  },
 ];
+
+const CORRIDOR_GALLERY: Record<
+  CityKey,
+  Array<{ title: string; subtitle: string; image: string; href: string }>
+> = {
+  bengaluru: [
+    {
+      title: "Church Street TenderSURE Promenade",
+      subtitle: "3.0 m wide granite paving · continuous tactile tiles",
+      image: "/images/tactile-kerb.jpg",
+      href: "/navigate/segment/seg-blr-church-street",
+    },
+    {
+      title: "Cubbon Park Vehicle-Free Corridor",
+      subtitle: "Level shaded path · Namma Metro lift access",
+      image: "/images/wheelchair-promenade.jpg",
+      href: "/navigate/segment/seg-blr-cubbon-walk",
+    },
+    {
+      title: "12th Main Indiranagar Accessible Link",
+      subtitle: "Bypasses 100ft Road two-wheeler pinch points",
+      image: "/images/powered-mobility.jpg",
+      href: "/navigate/segment/seg-blr-indiranagar-12main",
+    },
+  ],
+  mumbai: [
+    {
+      title: "Y-Point Step-Free Garden Ramp",
+      subtitle: "1.85 m wide · 5.8% gentle gradient",
+      image: "/images/campus-ramp.jpg",
+      href: "/navigate/segment/seg-ypoint-ramp",
+    },
+    {
+      title: "Main Gate Footbridge Stairs (Barrier)",
+      subtitle: "16 concrete steps · automatically disqualified",
+      image: "/images/stair-barrier.jpg",
+      href: "/navigate/segment/seg-main-stairs",
+    },
+    {
+      title: "Infinite Corridor Accessible Spine",
+      subtitle: "Covered level arcade to Lecture Hall Complex",
+      image: "/images/hero-corridor.jpg",
+      href: "/navigate/segment/seg-infinite-west-mid",
+    },
+  ],
+};
+
+function triggerBlobDownload(filename: string, content: string, mime: string) {
+  const blob = new Blob([content], { type: mime });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+
+function downloadRouteGeoJson(route: EvaluatedRoute, result: RouteCalculationResponse) {
+  const fc = {
+    type: "FeatureCollection",
+    properties: {
+      generator: "PATH — The Journey Continuity Engine",
+      profile: result.profileType,
+      origin: result.originNode.label,
+      destination: result.destinationNode.label,
+      totalDistanceMeters: route.totalDistanceMeters,
+      verifiedLengthMeters: route.verifiedLengthMeters,
+      unknownLengthMeters: route.unknownLengthMeters,
+      calculatedAt: result.calculatedAt,
+    },
+    features: [
+      {
+        type: "Feature",
+        geometry: route.geometry,
+        properties: {
+          kind: "complete_route",
+          label: route.label,
+          classification: route.classification,
+        },
+      },
+      ...route.segments.map(({ segment, evaluation }) => ({
+        type: "Feature",
+        geometry: segment.geometry,
+        properties: {
+          segmentId: segment.segmentId,
+          name: segment.name,
+          status: evaluation.effectiveStatus,
+          lengthMeters: segment.segmentLength,
+          measuredWidthMeters: segment.measuredWidth,
+          measuredInclinePct: segment.measuredIncline,
+          surface: segment.surface,
+        },
+      })),
+    ],
+  };
+  triggerBlobDownload(
+    `path-route-${route.routeId}.geojson`,
+    JSON.stringify(fc, null, 2),
+    "application/geo+json"
+  );
+}
+
+function downloadRouteBrief(route: EvaluatedRoute, result: RouteCalculationResponse) {
+  const lines = [
+    "PATH — OFFLINE ACCESSIBLE ROUTE BRIEF",
+    "========================================",
+    `Origin:      ${result.originNode.label}`,
+    `Destination: ${result.destinationNode.label}`,
+    `Profile:     ${result.profileType.replace("_", " ").toUpperCase()}`,
+    `Status:      ${route.classification} (${route.totalDistanceMeters} m, ~${route.estimatedDurationMinutes} min)`,
+    `Verified:    ${route.verifiedLengthMeters} m | Unknown: ${route.unknownLengthMeters} m`,
+    `Generated:   ${result.calculatedAt}`,
+    "",
+    "SUMMARY:",
+    route.explanationSummary,
+    "",
+    "STEP-BY-STEP CORRIDOR LEDGER:",
+    ...route.segments.map(
+      ({ segment, evaluation }, idx) =>
+        `${idx + 1}. ${segment.name} [${evaluation.effectiveStatus}] — ${segment.segmentLength}m | Surface: ${segment.surface} | Width: ${
+          segment.measuredWidth !== null ? `${segment.measuredWidth}m` : "UNKNOWN"
+        } | Incline: ${
+          segment.measuredIncline !== null ? `${segment.measuredIncline}%` : "UNKNOWN"
+        }`
+    ),
+    "",
+    "SAFETY NOTICE:",
+    result.safetyDisclaimer,
+  ];
+  triggerBlobDownload(
+    `path-guide-${route.routeId}.txt`,
+    lines.join("\n"),
+    "text/plain;charset=utf-8"
+  );
+}
 
 function RouteComparisonCard({
   route,
+  result,
   isPrimary,
   onSelectSegment,
 }: {
   route: EvaluatedRoute;
+  result: RouteCalculationResponse;
   isPrimary: boolean;
   onSelectSegment: (id: string) => void;
 }) {
@@ -84,7 +257,7 @@ function RouteComparisonCard({
         isDisqualified
           ? "border-[#B91C1C]/40 bg-[#B91C1C]/[0.03]"
           : isPrimary
-          ? "border-[#0D7377] bg-white shadow-sm"
+          ? "border-[#027E90] bg-white shadow-sm"
           : "border-[#DDDAD1] bg-white"
       }`}
     >
@@ -102,7 +275,7 @@ function RouteComparisonCard({
             isDisqualified
               ? "bg-[#B91C1C]/10 text-[#991B1B] border-[#B91C1C]/30"
               : route.fullyVerified
-              ? "bg-[#0D7377]/10 text-[#0A5A5E] border-[#0D7377]/30"
+              ? "bg-[#027E90]/10 text-[#025E6B] border-[#027E90]/30"
               : "bg-[#B45309]/10 text-[#92400E] border-[#B45309]/30"
           }`}
         >
@@ -140,7 +313,7 @@ function RouteComparisonCard({
         </div>
         <div>
           <p className="label-caps text-[10px] text-[#5A626A]">VERIFIED LENGTH</p>
-          <p className="text-xl font-light mt-0.5 text-[#0D7377]">
+          <p className="text-xl font-light mt-0.5 text-[#027E90]">
             {route.verifiedLengthMeters} m
           </p>
         </div>
@@ -152,7 +325,6 @@ function RouteComparisonCard({
         </div>
       </div>
 
-      {/* Evidence Coverage Bar — Explicitly NOT presented as accessibility percentage */}
       <div className="space-y-1.5">
         <div className="flex flex-wrap justify-between gap-2 text-xs">
           <span className="font-medium uppercase tracking-[0.08em] text-[#5A626A]">
@@ -163,7 +335,7 @@ function RouteComparisonCard({
         <div className="h-1 bg-[#ECEAE3]">
           <div
             className={`h-full ${
-              isDisqualified ? "bg-[#B91C1C]" : "bg-[#0D7377]"
+              isDisqualified ? "bg-[#B91C1C]" : "bg-[#027E90]"
             }`}
             style={{ width: `${coveragePct}%` }}
           />
@@ -196,17 +368,36 @@ function RouteComparisonCard({
         </div>
       )}
 
-      <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-[#DDDAD1] text-xs text-[#5A626A]">
-        <span className="inline-flex items-center gap-1.5">
-          <Clock className="w-3.5 h-3.5" aria-hidden="true" />
-          <span>
-            Latest observation:{" "}
-            {route.newestObservationAt
-              ? route.newestObservationAt.slice(0, 10)
-              : "None recorded"}
-          </span>
-        </span>
+      {/* Downloads & Segment Inspection */}
+      <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-[#DDDAD1] text-xs text-[#5A626A]">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => downloadRouteGeoJson(route, result)}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 border border-[#DDDAD1] hover:border-[#027E90] text-[#0E1621] font-medium"
+          >
+            <Download className="w-3.5 h-3.5 text-[#027E90]" aria-hidden="true" />
+            <span>GeoJSON</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => downloadRouteBrief(route, result)}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 border border-[#DDDAD1] hover:border-[#027E90] text-[#0E1621] font-medium"
+          >
+            <FileText className="w-3.5 h-3.5 text-[#E9AE58]" aria-hidden="true" />
+            <span>Offline Guide (.txt)</span>
+          </button>
+        </div>
+
         <div className="flex items-center gap-3">
+          <span className="inline-flex items-center gap-1">
+            <Clock className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>
+              {route.newestObservationAt
+                ? route.newestObservationAt.slice(0, 10)
+                : "Unverified"}
+            </span>
+          </span>
           <button
             type="button"
             onClick={() =>
@@ -214,13 +405,13 @@ function RouteComparisonCard({
             }
             className="underline hover:text-[#0E1621]"
           >
-            Inspect First Segment
+            Inspect
           </button>
           <Link
             href={`/navigate/route/${route.routeId}`}
-            className="inline-flex items-center gap-1 font-medium text-[#0D7377] hover:underline"
+            className="inline-flex items-center gap-1 font-medium text-[#027E90] hover:underline"
           >
-            <span>Full Segment Breakdown</span>
+            <span>Details</span>
             <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
           </Link>
         </div>
@@ -234,9 +425,19 @@ function NavigateInner() {
   const qpOrigin = searchParams.get("origin");
   const qpDest = searchParams.get("dest");
   const qpProfile = searchParams.get("profile") as MobilityProfileType | null;
+  const qpCity = searchParams.get("city") as CityKey | null;
 
-  const initialOrigin = qpOrigin || "node-main-gate";
-  const initialDest = qpDest || "node-infinite-east";
+  const inferredCity: CityKey =
+    qpCity === "mumbai" || qpCity === "bengaluru"
+      ? qpCity
+      : qpOrigin?.startsWith("node-")
+      ? "mumbai"
+      : "bengaluru";
+
+  const initialOrigin =
+    qpOrigin || (inferredCity === "bengaluru" ? "blr-majestic" : "node-main-gate");
+  const initialDest =
+    qpDest || (inferredCity === "bengaluru" ? "blr-church-east" : "node-infinite-east");
   const initialProfile: MobilityProfileType =
     qpProfile &&
     ["manual_wheelchair", "powered_wheelchair", "limited_mobility"].includes(
@@ -245,6 +446,7 @@ function NavigateInner() {
       ? qpProfile
       : "manual_wheelchair";
 
+  const [city, setCity] = useState<CityKey>(inferredCity);
   const [nodes, setNodes] = useState<GraphNode[]>([]);
   const [segments, setSegments] = useState<GraphSegment[]>([]);
   const [profileType, setProfileType] =
@@ -259,20 +461,32 @@ function NavigateInner() {
   const [calculating, setCalculating] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const cityNodes = useMemo(
+    () =>
+      nodes.filter((n) =>
+        city === "bengaluru" ? n.city === "bengaluru" : n.city !== "bengaluru"
+      ),
+    [nodes, city]
+  );
+
+  const citySegments = useMemo(
+    () =>
+      segments.filter((s) =>
+        city === "bengaluru" ? s.city === "bengaluru" : s.city !== "bengaluru"
+      ),
+    [segments, city]
+  );
+
   const loadGraphAndRoute = useCallback(
-    async (
-      prof: MobilityProfileType,
-      orig: string,
-      dest: string
-    ) => {
+    async (prof: MobilityProfileType, orig: string, dest: string) => {
       setCalculating(true);
       setError(null);
       try {
         const gRes = await fetch(`/api/v1/graph?profile=${prof}`);
         if (!gRes.ok) throw new Error("Failed to load pedestrian graph.");
         const gData = await gRes.json();
-        setNodes(gData.nodes);
-        setSegments(gData.segments);
+        setNodes(gData.nodes || []);
+        setSegments(gData.segments || []);
 
         const rRes = await fetch("/api/v1/routes/calculate", {
           method: "POST",
@@ -315,12 +529,13 @@ function NavigateInner() {
         if (!active) return;
         setNodes(gData.nodes || []);
         setSegments(gData.segments || []);
+        setCity(inferredCity);
         setProfileType(initialProfile);
         setOriginNodeId(initialOrigin);
         setDestinationNodeId(initialDest);
         setRouteResult(rData);
       } catch {
-        if (active) setError("Failed to initialize pilot route.");
+        if (active) setError("Failed to initialize pedestrian route.");
       } finally {
         if (active) setLoadingGraph(false);
       }
@@ -328,7 +543,7 @@ function NavigateInner() {
     return () => {
       active = false;
     };
-  }, [initialOrigin, initialDest, initialProfile]);
+  }, [initialOrigin, initialDest, initialProfile, inferredCity]);
 
   useEffect(() => {
     const applyAction = (act: CopilotAction) => {
@@ -337,6 +552,8 @@ function NavigateInner() {
       const nextOrig = act.originNodeId ?? originNodeId;
       const nextDest = act.destinationNodeId ?? destinationNodeId;
       if (nextOrig === nextDest) return;
+      if (nextOrig.startsWith("blr-")) setCity("bengaluru");
+      else if (nextOrig.startsWith("node-")) setCity("mumbai");
       setProfileType(nextProf);
       setOriginNodeId(nextOrig);
       setDestinationNodeId(nextDest);
@@ -351,16 +568,55 @@ function NavigateInner() {
     return () => window.removeEventListener("path:copilot-action", handler);
   }, [profileType, originNodeId, destinationNodeId, loadGraphAndRoute]);
 
+  function switchCity(nextCity: CityKey) {
+    setCity(nextCity);
+    setSelectedSegmentId(null);
+    const defaultOrig = nextCity === "bengaluru" ? "blr-majestic" : "node-main-gate";
+    const defaultDest =
+      nextCity === "bengaluru" ? "blr-church-east" : "node-infinite-east";
+    setOriginNodeId(defaultOrig);
+    setDestinationNodeId(defaultDest);
+    void loadGraphAndRoute(profileType, defaultOrig, defaultDest);
+  }
+
+  function handleDownloadCityGraph() {
+    const fc = {
+      type: "FeatureCollection",
+      city,
+      features: citySegments.map((seg) => ({
+        type: "Feature",
+        geometry: seg.geometry,
+        properties: {
+          segmentId: seg.segmentId,
+          name: seg.name,
+          verificationStatus: seg.verificationStatus,
+          lengthMeters: seg.segmentLength,
+          measuredWidth: seg.measuredWidth,
+          measuredIncline: seg.measuredIncline,
+          surface: seg.surface,
+        },
+      })),
+    };
+    triggerBlobDownload(
+      `path-${city}-accessibility-graph.geojson`,
+      JSON.stringify(fc, null, 2),
+      "application/geo+json"
+    );
+  }
+
   const selectedSegment = segments.find(
     (s) => s.segmentId === selectedSegmentId
   );
+
+  const activeRoute =
+    routeResult?.recommendedRoute ?? routeResult?.alternativeRoutes[0] ?? null;
 
   return (
     <div className="min-h-screen flex flex-col bg-[#F6F5F1] text-[#0E1621]">
       <RaahiHeader />
 
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-10">
-        {/* Page Title & Controls */}
+        {/* Page Header + City Switcher + Downloads */}
         <div className="grid lg:grid-cols-12 gap-8 items-end border-b border-[#DDDAD1] pb-8">
           <div className="lg:col-span-7 space-y-3">
             <div className="flex items-center gap-3">
@@ -368,26 +624,35 @@ function NavigateInner() {
               <span className="label-caps text-[#027E90]">PATH NAVIGATE</span>
               <span className="w-6 h-px bg-[#E9AE58]" aria-hidden="true" />
               <span className="label-caps text-[#5A626A]">
-                JOURNEY CONTINUITY ENGINE
+                BENGALURU & MUMBAI CONTINUITY ENGINE
               </span>
             </div>
             <h1 className="text-4xl sm:text-5xl font-light tracking-tight">
               Plan a profile-verified pedestrian journey.
             </h1>
             <p className="text-[15px] text-[#5A626A] max-w-2xl">
-              PATH evaluates connected sidewalk continuity against your
-              mobility profile, excludes verified hard barriers, and discloses
-              every unknown segment rather than averaging scores.
+              Switch between <strong>Bengaluru</strong> (Majestic, Cubbon Park,
+              Church Street, MG Road, Indiranagar) and{" "}
+              <strong>Mumbai Powai</strong>, compare step-free routes, and
+              download offline GeoJSON or turn-by-step route guides.
             </p>
           </div>
 
-          <div className="lg:col-span-5 flex flex-wrap lg:justify-end gap-3">
+          <div className="lg:col-span-5 flex flex-wrap lg:justify-end gap-2.5">
+            <button
+              type="button"
+              onClick={handleDownloadCityGraph}
+              className="inline-flex items-center gap-2 px-4 py-2.5 border border-[#DDDAD1] bg-white hover:border-[#027E90] text-xs font-medium uppercase tracking-[0.1em]"
+            >
+              <Download className="w-3.5 h-3.5 text-[#027E90]" aria-hidden="true" />
+              <span>Export {city} GeoJSON</span>
+            </button>
             <Link
               href="/profile"
               className="inline-flex items-center gap-2 px-4 py-2.5 border border-[#DDDAD1] bg-white hover:border-[#0E1621] text-xs font-medium uppercase tracking-[0.1em]"
             >
               <SlidersHorizontal className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Customize Thresholds</span>
+              <span>Thresholds</span>
             </Link>
             <button
               type="button"
@@ -395,7 +660,7 @@ function NavigateInner() {
                 loadGraphAndRoute(profileType, originNodeId, destinationNodeId)
               }
               disabled={calculating}
-              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[#0E1621] text-white hover:bg-[#0D7377] text-xs font-medium uppercase tracking-[0.12em] transition-colors disabled:opacity-50"
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[#0E1621] text-white hover:bg-[#027E90] text-xs font-medium uppercase tracking-[0.12em] transition-colors disabled:opacity-50"
             >
               <RefreshCw
                 className={`w-3.5 h-3.5 ${calculating ? "animate-spin" : ""}`}
@@ -406,7 +671,26 @@ function NavigateInner() {
           </div>
         </div>
 
-        {/* Route Planner Form + Preset Judge Scenarios */}
+        {/* City Network Tabs */}
+        <div className="flex flex-wrap items-center gap-3">
+          <span className="label-caps text-[#5A626A] mr-1">ACTIVE CITY:</span>
+          {(["bengaluru", "mumbai"] as CityKey[]).map((key) => (
+            <button
+              key={key}
+              type="button"
+              onClick={() => switchCity(key)}
+              className={`px-5 py-2.5 text-xs font-medium uppercase tracking-[0.1em] border transition-colors ${
+                city === key
+                  ? "bg-[#0E1621] text-white border-[#0E1621]"
+                  : "bg-white text-[#5A626A] border-[#DDDAD1] hover:border-[#027E90]"
+              }`}
+            >
+              {CITY_BOUNDS[key].label}
+            </button>
+          ))}
+        </div>
+
+        {/* Route Planner Form + Map */}
         <section
           aria-label="Route configuration"
           className="grid lg:grid-cols-12 gap-8"
@@ -425,7 +709,7 @@ function NavigateInner() {
                 onChange={(e) => {
                   const next = e.target.value as MobilityProfileType;
                   setProfileType(next);
-                  loadGraphAndRoute(next, originNodeId, destinationNodeId);
+                  void loadGraphAndRoute(next, originNodeId, destinationNodeId);
                 }}
                 className="w-full border border-[#DDDAD1] bg-[#F6F5F1] px-3 py-2.5 text-sm text-[#0E1621]"
               >
@@ -453,7 +737,7 @@ function NavigateInner() {
                 onChange={(e) => setOriginNodeId(e.target.value)}
                 className="w-full border border-[#DDDAD1] bg-[#F6F5F1] px-3 py-2.5 text-sm text-[#0E1621]"
               >
-                {nodes.map((n) => (
+                {cityNodes.map((n) => (
                   <option key={n.nodeId} value={n.nodeId}>
                     {n.label}
                   </option>
@@ -474,7 +758,7 @@ function NavigateInner() {
                 onChange={(e) => setDestinationNodeId(e.target.value)}
                 className="w-full border border-[#DDDAD1] bg-[#F6F5F1] px-3 py-2.5 text-sm text-[#0E1621]"
               >
-                {nodes.map((n) => (
+                {cityNodes.map((n) => (
                   <option key={n.nodeId} value={n.nodeId}>
                     {n.label}
                   </option>
@@ -488,7 +772,7 @@ function NavigateInner() {
                 loadGraphAndRoute(profileType, originNodeId, destinationNodeId)
               }
               disabled={calculating || originNodeId === destinationNodeId}
-              className="w-full inline-flex items-center justify-center gap-2 rounded-full bg-[#0D7377] text-white py-3 px-5 label-caps hover:bg-[#09595C] transition-colors disabled:opacity-50"
+              className="w-full inline-flex items-center justify-center gap-2 rounded-full bg-[#027E90] text-white py-3 px-5 label-caps hover:bg-[#0E1621] transition-colors disabled:opacity-50"
             >
               <Navigation className="w-4 h-4" aria-hidden="true" />
               <span>Calculate Accessible Route</span>
@@ -496,9 +780,9 @@ function NavigateInner() {
 
             <div className="pt-4 border-t border-[#DDDAD1] space-y-2.5">
               <p className="label-caps text-[11px] text-[#5A626A]">
-                QUICK PILOT SCENARIOS
+                {city === "bengaluru" ? "BENGALURU ROUTES" : "MUMBAI POWAI ROUTES"}
               </p>
-              {PRESET_SCENARIOS.map((preset) => (
+              {PRESET_SCENARIOS.filter((p) => p.city === city).map((preset) => (
                 <button
                   key={preset.title}
                   type="button"
@@ -506,9 +790,13 @@ function NavigateInner() {
                     setProfileType(preset.profile);
                     setOriginNodeId(preset.origin);
                     setDestinationNodeId(preset.dest);
-                    loadGraphAndRoute(preset.profile, preset.origin, preset.dest);
+                    void loadGraphAndRoute(
+                      preset.profile,
+                      preset.origin,
+                      preset.dest
+                    );
                   }}
-                  className="w-full text-left p-3 border border-[#DDDAD1] hover:border-[#0D7377] bg-[#F6F5F1]/60 transition-colors space-y-0.5"
+                  className="w-full text-left p-3 border border-[#DDDAD1] hover:border-[#027E90] bg-[#F6F5F1]/60 transition-colors space-y-0.5"
                 >
                   <p className="text-xs font-medium text-[#0E1621]">
                     {preset.title}
@@ -530,13 +818,16 @@ function NavigateInner() {
             )}
 
             {loadingGraph ? (
-              <div className="h-[500px] border border-[#DDDAD1] bg-[#ECEAE3] flex items-center justify-center text-sm text-[#5A626A]">
+              <div className="h-[520px] border border-[#DDDAD1] bg-[#ECEAE3] flex items-center justify-center text-sm text-[#5A626A]">
                 Loading PATH Accessibility Graph...
               </div>
             ) : (
               <PilotMap
-                nodes={nodes}
-                segments={segments}
+                nodes={cityNodes}
+                segments={citySegments}
+                cityLabel={CITY_BOUNDS[city].label.toUpperCase()}
+                mapCenter={CITY_BOUNDS[city].center}
+                mapZoom={CITY_BOUNDS[city].zoom}
                 originNodeId={originNodeId}
                 destinationNodeId={destinationNodeId}
                 recommendedRoute={routeResult?.recommendedRoute}
@@ -547,19 +838,18 @@ function NavigateInner() {
                 onPickOriginNode={(nid) => {
                   if (nid !== destinationNodeId) {
                     setOriginNodeId(nid);
-                    loadGraphAndRoute(profileType, nid, destinationNodeId);
+                    void loadGraphAndRoute(profileType, nid, destinationNodeId);
                   }
                 }}
                 onPickDestinationNode={(nid) => {
                   if (nid !== originNodeId) {
                     setDestinationNodeId(nid);
-                    loadGraphAndRoute(profileType, originNodeId, nid);
+                    void loadGraphAndRoute(profileType, originNodeId, nid);
                   }
                 }}
               />
             )}
 
-            {/* Selected Segment Inspector Bar */}
             {selectedSegment && (
               <div className="bg-white border border-[#0E1621] p-5 space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-4">
@@ -617,36 +907,99 @@ function NavigateInner() {
           </div>
         </section>
 
+        {/* Visual Street Reference Gallery for Active City */}
+        <section className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 className="text-2xl font-light tracking-tight">
+              {city === "bengaluru"
+                ? "Bengaluru Corridor Photography"
+                : "Mumbai Powai Corridor Photography"}
+            </h2>
+            <Link
+              href="/evidence"
+              className="label-caps text-[#027E90] hover:underline"
+            >
+              Open Full Street Evidence Gallery →
+            </Link>
+          </div>
+          <div className="grid md:grid-cols-3 gap-6">
+            {CORRIDOR_GALLERY[city].map((card) => (
+              <Link
+                key={card.title}
+                href={card.href}
+                className="group bg-white border border-[#DDDAD1] overflow-hidden"
+              >
+                <div className="h-48 overflow-hidden bg-[#ECEAE3]">
+                  <img
+                    src={card.image}
+                    alt={card.title}
+                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-700"
+                  />
+                </div>
+                <div className="p-4 space-y-1">
+                  <p className="text-sm font-medium text-[#0E1621]">
+                    {card.title}
+                  </p>
+                  <p className="text-xs text-[#5A626A]">{card.subtitle}</p>
+                </div>
+              </Link>
+            ))}
+          </div>
+        </section>
+
         {/* Route Results & Continuity Explainability */}
         {routeResult && (
           <section aria-label="Route evaluation results" className="space-y-6">
-            {/* Explicit NO_VERIFIED_ROUTE or Active Route Summary Banner */}
             <div
               role="status"
-              className={`border p-6 space-y-2 ${
+              className={`border p-6 space-y-3 ${
                 routeResult.status === "NO_VERIFIED_ROUTE"
                   ? "border-[#B45309] bg-[#B45309]/10"
-                  : "border-[#0D7377] bg-white"
+                  : "border-[#027E90] bg-white"
               }`}
             >
-              <div className="flex items-center gap-2">
-                {routeResult.status === "NO_VERIFIED_ROUTE" ? (
-                  <AlertTriangle
-                    className="w-5 h-5 text-[#92400E]"
-                    aria-hidden="true"
-                  />
-                ) : (
-                  <CheckCircle2
-                    className="w-5 h-5 text-[#0D7377]"
-                    aria-hidden="true"
-                  />
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2">
+                  {routeResult.status === "NO_VERIFIED_ROUTE" ? (
+                    <AlertTriangle
+                      className="w-5 h-5 text-[#92400E]"
+                      aria-hidden="true"
+                    />
+                  ) : (
+                    <CheckCircle2
+                      className="w-5 h-5 text-[#027E90]"
+                      aria-hidden="true"
+                    />
+                  )}
+                  <span className="label-caps text-[#0E1621]">
+                    {routeResult.status === "NO_VERIFIED_ROUTE"
+                      ? "NO FULLY VERIFIED ROUTE AVAILABLE"
+                      : "VERIFIED STEP-FREE ROUTE AVAILABLE"}
+                  </span>
+                </div>
+
+                {activeRoute && (
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={() => downloadRouteGeoJson(activeRoute, routeResult)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#0E1621] text-white text-[11px] uppercase tracking-[0.1em] hover:bg-[#027E90]"
+                    >
+                      <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Download Route GeoJSON</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => downloadRouteBrief(activeRoute, routeResult)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 border border-[#0E1621] text-[11px] uppercase tracking-[0.1em] hover:bg-[#ECEAE3]"
+                    >
+                      <FileText className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Download Offline Guide</span>
+                    </button>
+                  </div>
                 )}
-                <span className="label-caps text-[#0E1621]">
-                  {routeResult.status === "NO_VERIFIED_ROUTE"
-                    ? "NO FULLY VERIFIED ROUTE AVAILABLE"
-                    : "VERIFIED STEP-FREE ROUTE AVAILABLE"}
-                </span>
               </div>
+
               <p className="text-base font-normal text-[#0E1621]">
                 {routeResult.primaryMessage}
               </p>
@@ -660,6 +1013,7 @@ function NavigateInner() {
               {routeResult.recommendedRoute && (
                 <RouteComparisonCard
                   route={routeResult.recommendedRoute}
+                  result={routeResult}
                   isPrimary
                   onSelectSegment={setSelectedSegmentId}
                 />
@@ -669,6 +1023,7 @@ function NavigateInner() {
                 <RouteComparisonCard
                   key={alt.routeId}
                   route={alt}
+                  result={routeResult}
                   isPrimary={false}
                   onSelectSegment={setSelectedSegmentId}
                 />
@@ -678,28 +1033,25 @@ function NavigateInner() {
                 <RouteComparisonCard
                   key={disq.routeId}
                   route={disq}
+                  result={routeResult}
                   isPrimary={false}
                   onSelectSegment={setSelectedSegmentId}
                 />
               ))}
             </div>
 
-            {/* Segment-by-Segment Walkthrough of Primary or Best-Known Route */}
-            {(routeResult.recommendedRoute ?? routeResult.alternativeRoutes[0]) && (
+            {activeRoute && (
               <div className="bg-white border border-[#DDDAD1] p-6 space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <h2 className="text-2xl font-light tracking-tight">
                     Segment-by-Segment Continuity Ledger
                   </h2>
                   <span className="label-caps text-[#5A626A]">
-                    CLICK ANY SEGMENT TO REPORT OR INSPECT
+                    CLICK ANY SEGMENT TO INSPECT OR REPORT
                   </span>
                 </div>
                 <ol className="divide-y divide-[#DDDAD1]">
-                  {(
-                    routeResult.recommendedRoute ??
-                    routeResult.alternativeRoutes[0]
-                  ).segments.map(({ segment, evaluation }, idx) => (
+                  {activeRoute.segments.map(({ segment, evaluation }, idx) => (
                     <li
                       key={segment.segmentId}
                       className="py-4 flex flex-wrap items-center justify-between gap-4"
@@ -737,9 +1089,9 @@ function NavigateInner() {
                       <div className="flex items-center gap-3">
                         <Link
                           href={`/navigate/segment/${segment.segmentId}`}
-                          className="text-xs font-medium uppercase tracking-[0.1em] text-[#0D7377] hover:underline"
+                          className="text-xs font-medium uppercase tracking-[0.1em] text-[#027E90] hover:underline"
                         >
-                          Evidence
+                          Evidence & Photos
                         </Link>
                         <Link
                           href={`/report?segmentId=${segment.segmentId}`}

@@ -82,6 +82,7 @@ export interface MobilityProfile {
 
 export interface GraphNode {
   nodeId: string;
+  city?: "mumbai" | "bengaluru";
   label: string;
   coordinates: [number, number]; // [lng, lat]
   nodeType:
@@ -106,6 +107,7 @@ export interface GraphNode {
 
 export interface GraphSegment {
   segmentId: string;
+  city?: "mumbai" | "bengaluru";
   osmWayId: string | null;
   name: string;
   fromNodeId: string;

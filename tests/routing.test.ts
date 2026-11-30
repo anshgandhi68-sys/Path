@@ -285,4 +285,28 @@ describe("RAAHI Journey Continuity Engine & Evidence Scenarios", () => {
     expect(normalized.attribution).toContain("OpenStreetMap");
     expect(normalized.segments[0].verificationStatus).toBe("UNKNOWN");
   });
+
+  it("BENGALURU NETWORK: routes Majestic -> Church Street and bypasses 100ft Rd encroachments via 12th Main", () => {
+    const db = readDb();
+    const churchRes = calculateContinuityRoutes({
+      nodes: db.nodes,
+      segments: db.segments,
+      originNodeId: "blr-majestic",
+      destinationNodeId: "blr-church-east",
+      profileType: "manual_wheelchair",
+    });
+    expect(churchRes.status).toBe("ROUTE_AVAILABLE");
+    expect(churchRes.recommendedRoute!.segmentIds).toContain("seg-blr-church-street");
+
+    const indiraRes = calculateContinuityRoutes({
+      nodes: db.nodes,
+      segments: db.segments,
+      originNodeId: "blr-church-east",
+      destinationNodeId: "blr-indiranagar-100ft",
+      profileType: "manual_wheelchair",
+    });
+    expect(indiraRes.status).toBe("ROUTE_AVAILABLE");
+    expect(indiraRes.recommendedRoute!.segmentIds).toContain("seg-blr-indiranagar-12main");
+    expect(indiraRes.recommendedRoute!.segmentIds).not.toContain("seg-blr-indiranagar-pinch");
+  });
 });

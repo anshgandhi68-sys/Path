@@ -51,15 +51,24 @@ export type CopilotAction =
 const NODE_ALIASES: Array<{ nodeId: string; keywords: string[] }> = [
   { nodeId: "node-main-gate", keywords: ["main gate", "bus stop", "entrance", "gate"] },
   { nodeId: "node-infinite-east", keywords: ["lecture hall", "lhc", "infinite east", "classroom"] },
-  { nodeId: "node-hospital", keywords: ["hospital", "clinic", "medical", "health"] },
+  { nodeId: "node-hospital", keywords: ["iitb hospital", "campus hospital", "clinic", "medical", "health"] },
   { nodeId: "node-library", keywords: ["library", "central library"] },
   { nodeId: "node-hostel-12", keywords: ["hostel", "hostel 12", "hostel 15", "dorm"] },
   { nodeId: "node-powai-lake-path", keywords: ["lake", "lakefront", "powai lake", "trailhead"] },
-  { nodeId: "node-market-gate", keywords: ["market", "market gate", "powai market"] },
+  { nodeId: "node-market-gate", keywords: ["market gate", "powai market"] },
   { nodeId: "node-convocation-plaza", keywords: ["convocation", "convo", "plaza"] },
   { nodeId: "node-sac-corner", keywords: ["sac", "student activity"] },
   { nodeId: "node-ypoint-ramp", keywords: ["y-point", "y point", "ypoint"] },
   { nodeId: "node-infinite-west", keywords: ["infinite west", "infinite corridor"] },
+  // Bengaluru / Bangalore aliases
+  { nodeId: "blr-majestic", keywords: ["majestic", "kempegowda", "bangalore railway", "ksr"] },
+  { nodeId: "blr-st-marthas", keywords: ["st martha", "st. martha", "martha hospital"] },
+  { nodeId: "blr-cubbon-metro", keywords: ["cubbon", "cubbon park", "cubbon metro"] },
+  { nodeId: "blr-vidhana", keywords: ["vidhana", "soudha", "queen circle", "queens circle"] },
+  { nodeId: "blr-church-east", keywords: ["mg road", "church street", "mahatma gandhi road"] },
+  { nodeId: "blr-brigade", keywords: ["brigade", "brigade road"] },
+  { nodeId: "blr-indiranagar-metro", keywords: ["indiranagar metro"] },
+  { nodeId: "blr-indiranagar-100ft", keywords: ["indiranagar", "100 feet", "100ft", "bangalore", "bengaluru"] },
 ];
 
 function detectProfile(text: string): MobilityProfileType | undefined {
@@ -107,6 +116,10 @@ function detectNodesInMessage(text: string, nodes: GraphNode[]): {
   }
   if (uniqueIds.length === 1) {
     const target = uniqueIds[0];
+    if (target.startsWith("blr-")) {
+      const origin = target === "blr-majestic" ? "blr-church-east" : "blr-majestic";
+      return { originId: origin, destId: target };
+    }
     const origin = target === "node-main-gate" ? "node-infinite-east" : "node-main-gate";
     return { originId: origin, destId: target };
   }

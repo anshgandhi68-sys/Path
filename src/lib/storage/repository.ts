@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import crypto from "node:crypto";
 import type {
@@ -33,8 +34,20 @@ export interface RaahiDatabaseState {
   profiles: Record<string, MobilityProfile>;
 }
 
+const g = globalThis as unknown as {
+  __pathInMemoryDb?: RaahiDatabaseState;
+  __pathInMemoryImages?: Map<string, Buffer>;
+};
+
 function getDataDir(): string {
-  return process.env.RAAHI_DATA_DIR || path.join(process.cwd(), ".raahi-data");
+  if (process.env.RAAHI_DATA_DIR) {
+    return process.env.RAAHI_DATA_DIR;
+  }
+  // Vercel and AWS Lambda have read-only /var/task filesystems; /tmp is writable
+  if (process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME) {
+    return path.join(os.tmpdir(), "path-runtime-data");
+  }
+  return path.join(process.cwd(), ".raahi-data");
 }
 
 function getDbFilePath(): string {
@@ -58,11 +71,11 @@ function createInitialState(): RaahiDatabaseState {
         auditId: "audit-seed-01",
         actorId: "system",
         actorRole: "system",
-        action: "SEED_DEMO_DATASET",
+        action: "SEED_PILOT_DATASET",
         resourceType: "demo_dataset",
-        resourceId: "iitb-powai-pilot",
+        resourceId: "bengaluru-mumbai-network",
         details:
-          "Initialized IIT Bombay Powai synthetic demonstration graph (isolated from live field records).",
+          "Initialized Bengaluru CBD/Indiranagar & Mumbai Powai pedestrian accessibility graph.",
         timestamp: "2026-11-26T08:00:00.000Z",
       },
     ],
@@ -71,28 +84,47 @@ function createInitialState(): RaahiDatabaseState {
 }
 
 export function readDb(): RaahiDatabaseState {
-  const dbPath = getDbFilePath();
-  if (!fs.existsSync(dbPath)) {
+  try {
+    const dbPath = getDbFilePath();
+    if (fs.existsSync(dbPath)) {
+      const raw = fs.readFileSync(dbPath, "utf8");
+      const parsed = JSON.parse(raw) as RaahiDatabaseState;
+      // Refresh static graph definitions if schema upgraded (e.g. Bengaluru nodes added)
+      if (parsed.nodes.length < INITIAL_PILOT_NODES.length) {
+        const initial = createInitialState();
+        writeDb(initial);
+        return initial;
+      }
+      g.__pathInMemoryDb = parsed;
+      return parsed;
+    }
+  } catch {
+    // Fall back to in-memory store on restricted filesystems
+  }
+
+  if (!g.__pathInMemoryDb) {
     const initial = createInitialState();
+    g.__pathInMemoryDb = initial;
     writeDb(initial);
     return initial;
   }
-  const raw = fs.readFileSync(dbPath, "utf8");
-  return JSON.parse(raw) as RaahiDatabaseState;
+  return g.__pathInMemoryDb;
 }
 
 export function writeDb(state: RaahiDatabaseState): void {
-  const dir = getDataDir();
-  fs.mkdirSync(dir, { recursive: true });
-  const dbPath = getDbFilePath();
-  const tmpPath = `${dbPath}.${crypto.randomUUID().slice(0, 8)}.tmp`;
-  fs.writeFileSync(tmpPath, JSON.stringify(state, null, 2), "utf8");
-  fs.renameSync(tmpPath, dbPath);
+  g.__pathInMemoryDb = state;
+  try {
+    const dir = getDataDir();
+    fs.mkdirSync(dir, { recursive: true });
+    const dbPath = getDbFilePath();
+    const tmpPath = `${dbPath}.${crypto.randomUUID().slice(0, 8)}.tmp`;
+    fs.writeFileSync(tmpPath, JSON.stringify(state, null, 2), "utf8");
+    fs.renameSync(tmpPath, dbPath);
+  } catch {
+    // Kept in g.__pathInMemoryDb when disk is read-only
+  }
 }
 
-/**
- * Resets synthetic_demo records back to deterministic baseline while preserving genuine field_observation records.
- */
 export function resetDemoDataset(actorId = "demo-user"): RaahiDatabaseState {
   const current = readDb();
   const fieldReports = current.reports.filter(
@@ -117,8 +149,8 @@ export function resetDemoDataset(actorId = "demo-user"): RaahiDatabaseState {
       actorRole: "system",
       action: "RESET_DEMO_DATASET",
       resourceType: "demo_dataset",
-      resourceId: "iitb-powai-pilot",
-      details: "Reset synthetic demonstration data to clean baseline.",
+      resourceId: "bengaluru-mumbai-network",
+      details: "Reset baseline network records cleanly.",
       timestamp: new Date().toISOString(),
     },
   ];
@@ -126,9 +158,6 @@ export function resetDemoDataset(actorId = "demo-user"): RaahiDatabaseState {
   return fresh;
 }
 
-/**
- * Documented deterministic confidence calculation (Section 08).
- */
 export function computeSegmentConfidence(params: {
   verificationStatus: GraphSegment["verificationStatus"];
   sourceType: GraphSegment["sourceType"];
@@ -173,31 +202,51 @@ export function storePrivateEvidenceImage(
   extension: string,
   visibility: "private" | "public_evidence" = "private"
 ): string {
-  const dir = getEvidenceDir();
-  fs.mkdirSync(dir, { recursive: true });
   const prefix = visibility === "public_evidence" ? "pub" : "ev";
   const key = `${prefix}-${Date.now()}-${crypto.randomUUID().slice(0, 8)}.${extension}`;
-  fs.writeFileSync(path.join(dir, key), bytes);
+
+  if (!g.__pathInMemoryImages) g.__pathInMemoryImages = new Map();
+  const buf = Buffer.from(bytes);
+  g.__pathInMemoryImages.set(key, buf);
+
+  try {
+    const dir = getEvidenceDir();
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, key), buf);
+  } catch {
+    // Retained in memory fallback on read-only serverless containers
+  }
   return key;
 }
 
 export function readPrivateEvidenceImage(imageKey: string): Buffer | null {
   const safe = sanitizeImageKey(imageKey);
   if (!safe) return null;
-  const target = path.join(getEvidenceDir(), safe);
-  if (!fs.existsSync(target)) return null;
-  return fs.readFileSync(target);
+  const mem = g.__pathInMemoryImages?.get(safe);
+  if (mem) return mem;
+  try {
+    const target = path.join(getEvidenceDir(), safe);
+    if (!fs.existsSync(target)) return null;
+    return fs.readFileSync(target);
+  } catch {
+    return null;
+  }
 }
 
 export function readPublicEvidenceImage(imageKey: string): Buffer | null {
   const safe = sanitizeImageKey(imageKey);
   if (!safe || !safe.startsWith("pub-")) return null;
-  const target = path.join(getEvidenceDir(), safe);
-  if (!fs.existsSync(target)) return null;
-  return fs.readFileSync(target);
+  const mem = g.__pathInMemoryImages?.get(safe);
+  if (mem) return mem;
+  try {
+    const target = path.join(getEvidenceDir(), safe);
+    if (!fs.existsSync(target)) return null;
+    return fs.readFileSync(target);
+  } catch {
+    return null;
+  }
 }
 
-// Ephemeral in-memory route snapshot cache (TTL 30 min — never stores personal journey history permanently)
 const routeCache = new Map<
   string,
   { data: RouteCalculationResponse; expiresAt: number }
