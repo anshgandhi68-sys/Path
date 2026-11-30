@@ -84,4 +84,20 @@ describe("PATH Voice & AI Copilot Controller", () => {
     expect(blrRes.action.url).toContain("origin=blr-majestic");
     expect(blrRes.action.url).toContain("dest=blr-church-east");
   });
+
+  it("handles fuzzy greetings ('Heello'), CPWD knowledge, segment Q&A, and voice downloads", async () => {
+    const fuzzy = await ask("Heello");
+    expect(fuzzy.reply.toLowerCase()).toContain("hello");
+
+    const cpwd = await ask("What is the manual wheelchair width limit?");
+    expect(cpwd.reply).toContain("0.9");
+    expect(cpwd.reply).toContain("8.3%");
+
+    const seg = await ask("Tell me about Church Street");
+    expect(seg.reply).toContain("Church Street");
+    expect(seg.reply).toContain("3m");
+
+    const dl = await ask("Download GeoJSON", "/navigate");
+    expect(dl.actions[0]).toEqual({ type: "DOWNLOAD_ROUTE", format: "geojson" });
+  });
 });

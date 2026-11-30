@@ -74,12 +74,64 @@ export function dispatchCopilotAction(action: CopilotAction) {
 
 const SUGGESTIONS = [
   "Hello",
+  "Route from Majestic to Church Street",
   "Take me from Main Gate to Lecture Hall Complex",
-  "Route to Campus Hospital for powered wheelchair",
-  "Switch to accessible text list",
-  "Open report page",
+  "Tell me about Church Street",
+  "Download GeoJSON",
   "What barriers exist right now?",
 ];
+
+function localClientFallback(trimmed: string): {
+  reply: string;
+  actions: CopilotAction[];
+} {
+  const lower = trimmed.toLowerCase();
+  const clean = lower.replace(/[^a-z\s]/g, "").trim();
+  if (/^h+e+l+o+/.test(clean) || /^h+i+$/.test(clean) || /^h+e+y+$/.test(clean)) {
+    return {
+      reply:
+        "Hello! I am your private PATH Voice Copilot. Ask me to route in Bengaluru or Mumbai, open any page, or download your accessible route.",
+      actions: [],
+    };
+  }
+  if (lower.includes("scroll down")) {
+    return { reply: "Scrolling down.", actions: [{ type: "DOM_SCROLL", direction: "down" }] };
+  }
+  if (lower.includes("scroll up")) {
+    return { reply: "Scrolling up.", actions: [{ type: "DOM_SCROLL", direction: "up" }] };
+  }
+  if (lower.includes("majestic") || lower.includes("church") || lower.includes("bangalore")) {
+    return {
+      reply: "Opening Bengaluru route on PATH Navigate.",
+      actions: [
+        {
+          type: "NAVIGATE",
+          url: "/navigate?city=bengaluru&origin=blr-majestic&dest=blr-church-east",
+          label: "Open Bengaluru Map",
+        },
+      ],
+    };
+  }
+  if (lower.includes("navigate") || lower.includes("map")) {
+    return {
+      reply: "Opening PATH Navigate.",
+      actions: [{ type: "NAVIGATE", url: "/navigate", label: "Open Map" }],
+    };
+  }
+  if (lower.includes("report")) {
+    return {
+      reply: "Opening PATH Vision reporting.",
+      actions: [{ type: "NAVIGATE", url: "/report", label: "Open Report" }],
+    };
+  }
+  return {
+    reply:
+      'I heard "' +
+      trimmed +
+      '". Try saying "Route from Majestic to Church Street", "Take me from Main Gate to Lecture Hall Complex", or "Open Vision Studio".',
+    actions: [],
+  };
+}
 
 export function PathVoiceCopilot() {
   const router = useRouter();
@@ -334,6 +386,9 @@ export function PathVoiceCopilot() {
             },
           }),
         });
+        if (!res.ok) {
+          throw new Error(`HTTP ${res.status}`);
+        }
         const data = (await res.json()) as {
           reply: string;
           action?: CopilotAction;
@@ -358,14 +413,16 @@ export function PathVoiceCopilot() {
         executeActions(actionList);
         speakText(botMsg.text);
       } catch {
-        setMessages((prev) => [
-          ...prev,
-          {
-            id: nextMsgId("err"),
-            sender: "assistant",
-            text: "Could not reach the PATH assistant service right now.",
-          },
-        ]);
+        const fb = localClientFallback(trimmed);
+        const botMsg: ChatMessage = {
+          id: nextMsgId("fb"),
+          sender: "assistant",
+          text: fb.reply,
+          action: fb.actions.find((a) => a.type === "NAVIGATE"),
+        };
+        setMessages((prev) => [...prev, botMsg]);
+        executeActions(fb.actions);
+        speakText(fb.reply);
       } finally {
         setBusy(false);
       }

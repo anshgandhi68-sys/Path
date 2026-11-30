@@ -547,6 +547,17 @@ function NavigateInner() {
 
   useEffect(() => {
     const applyAction = (act: CopilotAction) => {
+      if (act.type === "DOWNLOAD_ROUTE" && routeResult) {
+        const targetRoute =
+          routeResult.recommendedRoute ?? routeResult.alternativeRoutes[0];
+        if (!targetRoute) return;
+        if (act.format === "guide") {
+          downloadRouteBrief(targetRoute, routeResult);
+        } else {
+          downloadRouteGeoJson(targetRoute, routeResult);
+        }
+        return;
+      }
       if (act.type !== "SET_ROUTE") return;
       const nextProf = act.profileType ?? profileType;
       const nextOrig = act.originNodeId ?? originNodeId;
@@ -566,7 +577,7 @@ function NavigateInner() {
     };
     window.addEventListener("path:copilot-action", handler);
     return () => window.removeEventListener("path:copilot-action", handler);
-  }, [profileType, originNodeId, destinationNodeId, loadGraphAndRoute]);
+  }, [profileType, originNodeId, destinationNodeId, loadGraphAndRoute, routeResult]);
 
   function switchCity(nextCity: CityKey) {
     setCity(nextCity);
